@@ -357,11 +357,15 @@ func callDeletes(c *syntax.CallExpr, raw string) bool {
 	if len(c.Args) == 0 {
 		return false
 	}
-	name, ok := rmLit(c.Args[0])
+	name, ok := rmCmdName(c.Args[0])
 	if !ok {
 		return true
 	}
-	name = path.Base(strings.TrimPrefix(name, "="))
+	// An unquoted glob or brace may expand to a deleter; `[` and `[[` are the test builtin.
+	if rmUnquotedGlob(c.Args[0]) && name != "[" && name != "[[" {
+		return true
+	}
+	name = strings.ToLower(path.Base(strings.TrimPrefix(name, "=")))
 	src := func(w *syntax.Word) string { return raw[w.Pos().Offset():w.End().Offset()] }
 	if name == "command" && len(c.Args) > 1 {
 		if f, ok := rmLit(c.Args[1]); ok && (f == "-v" || f == "-V") {
@@ -413,6 +417,16 @@ func dynamicStart(s string) bool {
 	return strings.HasPrefix(strings.TrimPrefix(s, `"`), "$") || strings.HasPrefix(strings.TrimPrefix(s, `"`), "`")
 }
 
+// rmUnquotedGlob reports glob or brace characters in the unquoted literal parts of a word.
+func rmUnquotedGlob(w *syntax.Word) bool {
+	for _, p := range w.Parts {
+		if l, ok := p.(*syntax.Lit); ok && strings.ContainsAny(strings.ReplaceAll(l.Value, `\`, ""), "*?[{") {
+			return true
+		}
+	}
+	return false
+}
+
 // rmLit returns the value of a word made only of literals and quotes.
 func rmLit(w *syntax.Word) (string, bool) { return rmLitParts(w.Parts) }
 
@@ -438,6 +452,41 @@ func rmLitParts(parts []syntax.WordPart) (string, bool) {
 		}
 	}
 	return b.String(), true
+}
+
+// rmCmdName returns the command word's name. A dynamic word with a literal final path
+// component (`$DIR/tool`) yields that component; a fully unknown name reports false.
+func rmCmdName(w *syntax.Word) (string, bool) {
+	if v, ok := rmLit(w); ok {
+		return v, true
+	}
+	var tail strings.Builder
+	var walk func(parts []syntax.WordPart)
+	walk = func(parts []syntax.WordPart) {
+		for _, p := range parts {
+			switch p := p.(type) {
+			case *syntax.Lit:
+				tail.WriteString(strings.ReplaceAll(p.Value, `\`, ""))
+			case *syntax.SglQuoted:
+				if p.Dollar {
+					tail.Reset()
+				} else {
+					tail.WriteString(p.Value)
+				}
+			case *syntax.DblQuoted:
+				walk(p.Parts)
+			default:
+				tail.Reset()
+			}
+		}
+	}
+	walk(w.Parts)
+	t := tail.String()
+	i := strings.LastIndex(t, "/")
+	if i < 0 || i == len(t)-1 {
+		return "", false
+	}
+	return t[i+1:], true
 }
 
 func isLit(w *syntax.Word) bool { _, ok := rmLit(w); return ok }
