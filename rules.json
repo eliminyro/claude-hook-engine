@@ -21,25 +21,72 @@
       ]
     },
     {
-      "id": "rm-ask",
+      "id": "git-discard-work-deny",
       "tool": "Bash",
-      "description": "Ask before any rm command",
+      "description": "Block git commands that throw away uncommitted work or force-push the default branch",
       "pipeline": [
-        { "stage": "command-prefix", "args": ["rm "] },
+        { "stage": "invokes", "args": ["git reset", "git clean", "git push", "git branch"] },
+        { "stage": "command-regex", "patterns": [
+          "git\\s+reset\\s+(\\S+\\s+)*--hard(\\s|$)",
+          "git\\s+clean\\s+(\\S+\\s+)*(-\\w*f|--force)",
+          "git\\s+push\\s+(\\S+\\s+)*(--force|-f(\\s|$)|--force-with-lease)\\S*\\s+(\\S+\\s+)*\\+?(\\S+:)?(master|main)(\\s|$)",
+          "git\\s+push\\s+(\\S+\\s+)*\\+(\\S+:)?(master|main)(\\s|$)",
+          "git\\s+branch\\s+(\\S+\\s+)*-D(\\s|$)"
+        ] },
+        {
+          "stage": "deny",
+          "message": "Blocked: this git command can destroy uncommitted work or rewrite the default branch (reset --hard, clean -f, force-push to master/main, branch -D). Ask the user if it is really needed."
+        }
+      ]
+    },
+    {
+      "id": "git-discard-file-ask",
+      "tool": "Bash",
+      "description": "Ask before git checkout -- <path> discards a file's uncommitted changes",
+      "pipeline": [
+        { "stage": "invokes", "args": ["git checkout"] },
+        { "stage": "command-regex", "patterns": ["git\\s+checkout\\s+(\\S+\\s+)*--(\\s|$)"] },
         { "stage": "ask" }
       ]
     },
     {
-      "id": "find-delete-ask",
+      "id": "git-restore-ask",
       "tool": "Bash",
-      "description": "Ask before find deletes. No 'rm ' prefix appears, so rm-ask never sees these; must precede block-find-unbounded or the deny wins first",
+      "description": "Ask before git restore discards working-tree changes; --staged only unstages",
       "pipeline": [
-        { "stage": "command-prefix", "args": ["find "] },
-        { "stage": "command-regex", "patterns": [
-          "(^|\\s)-delete(\\s|$)",
-          "(^|\\s)-exec(dir)?\\s+(rm|shred|truncate|mv|dd)(\\s|$)"
-        ] },
+        { "stage": "invokes", "args": ["git restore"] },
+        { "stage": "command-regex", "negate": true, "patterns": ["--staged"] },
         { "stage": "ask" }
+      ]
+    },
+    {
+      "id": "secret-file-read-deny",
+      "tool": "Bash",
+      "description": "Block shell commands that read Vault login files or tokens, run vault login, or name SSH private keys; secretctl and the skills read their AppRole in-process",
+      "pipeline": [
+        { "stage": "command-regex", "patterns": [
+          "vault-approle(-token)?\\.json",
+          "\\.vault-token",
+          "(^|[\\s;&|(])vault\\s+login(\\s|$)",
+          "\\.ssh/id_[a-z0-9_]+(\\s|$|[;&|'\\\")])"
+        ] },
+        {
+          "stage": "deny",
+          "message": "Blocked: this command touches a Vault login (vault login, ~/.vault-token, AppRole credentials or token cache) or an SSH private key. Use {{vault:...}} templates; secretctl logs in with its own AppRole."
+        }
+      ]
+    },
+    {
+      "id": "template-assign-subst-deny",
+      "tool": "Bash",
+      "description": "Block a secret template in a command whose VAR=$(...) prefix runs a substitution: the template would expand inside that code",
+      "pipeline": [
+        { "stage": "has-assign-subst" },
+        { "stage": "command-regex", "patterns": ["\\{\\{(vault|gcp|secret):"] },
+        {
+          "stage": "deny",
+          "message": "Blocked: a secret template next to a VAR=$(...) assignment would be expanded inside that command substitution. Run the substitution as its own command."
+        }
       ]
     },
     {
@@ -74,7 +121,7 @@
     {
       "id": "hilo-task-strip-override",
       "tool": "Bash",
-      "description": "Drop the [no-task] marker from a commit message or MR/PR description so it never lands in history or on the MR; decides nothing, so git-commit-ask still asks",
+      "description": "Drop the [no-task] marker from a commit message or MR/PR description so it never lands in history or on the MR; decides nothing",
       "pipeline": [
         { "stage": "invokes", "args": ["git commit", "glab mr create", "glab mr update", "gh pr create", "gh pr edit"] },
         { "stage": "strip-token", "patterns": ["\\s*\\[no-task\\]"] }
@@ -83,7 +130,7 @@
     {
       "id": "commit-message-length",
       "tool": "Bash",
-      "description": "Cap the commit message at 500 chars. Must precede git-commit-ask: first match wins, and that rule's ask ends the pipeline",
+      "description": "Cap the commit message at 500 chars",
       "pipeline": [
         { "stage": "invokes", "args": ["git commit"] },
         { "stage": "message-length", "args": ["500"] },
@@ -91,15 +138,6 @@
           "stage": "deny",
           "message": "Commit message exceeds 500 characters (subject + body). Trim it, and put test plans, blast radius and rationale in the PR description instead."
         }
-      ]
-    },
-    {
-      "id": "git-commit-ask",
-      "tool": "Bash",
-      "description": "Always ask before committing",
-      "pipeline": [
-        { "stage": "invokes", "args": ["git commit"] },
-        { "stage": "ask" }
       ]
     },
     {
@@ -210,15 +248,6 @@
       ]
     },
     {
-      "id": "template-rewrite",
-      "tool": "Bash",
-      "description": "Wrap template-bearing commands in exec",
-      "pipeline": [
-        { "stage": "has-template" },
-        { "stage": "rewrite-exec" }
-      ]
-    },
-    {
       "id": "block-direct-exec",
       "tool": "Bash",
       "description": "Prevent direct claude-hook-engine exec calls",
@@ -253,20 +282,6 @@
       ]
     },
     {
-      "id": "block-find-unbounded",
-      "tool": "Bash",
-      "description": "Block only unbounded find. Piped or depth-limited forms pass; the redirect names no tool, since Glob is absent in some sessions",
-      "pipeline": [
-        { "stage": "has-pipe", "negate": true },
-        { "stage": "command-prefix", "args": ["find "] },
-        { "stage": "command-regex", "negate": true, "patterns": [
-          "(^|\\s)-maxdepth\\s+[0-9]+",
-          "(^|\\s)-quit(\\s|$)"
-        ] },
-        { "stage": "deny", "message": "Unbounded find floods context. Bound it (-maxdepth 3), pipe it (| head -50), or run it in the sandbox: ctx_execute(language: \"shell\", code: \"find ...\"). Use the Glob tool if this session has one — do not assume it exists." }
-      ]
-    },
-    {
       "id": "kubectl-unfiltered",
       "tool": "Bash",
       "description": "Require filtered output for kubectl get/describe",
@@ -295,6 +310,55 @@
         { "stage": "command-prefix", "args": ["git log", "git diff"] },
         { "stage": "detect-intent" },
         { "stage": "redirect-if", "condition": "intent=unbounded", "message": "Use ctx_execute for large git output" }
+      ]
+    },
+    {
+      "id": "rm-outside-scope-ask",
+      "tool": "Bash",
+      "description": "Ask before any command that may delete (rm, unlink, rmdir, shred, find -delete/-exec, sudo or xargs rm) unless the allow rule below accepts it. Must precede block-find-unbounded or its deny wins first; follows the context-flood denies so they win",
+      "pipeline": [
+        {
+          "stage": "rm-scope",
+          "repos_under": ["~/mystuff"],
+          "dirs": ["/tmp", "/private/tmp", "$TMPDIR", "~/Downloads"]
+        },
+        { "stage": "ask", "message": "Deletion outside the places Claude works: {rm_unsafe}" }
+      ]
+    },
+    {
+      "id": "template-rewrite",
+      "tool": "Bash",
+      "description": "Wrap template-bearing commands in exec",
+      "pipeline": [
+        { "stage": "has-template" },
+        { "stage": "rewrite-exec" }
+      ]
+    },
+    {
+      "id": "rm-in-scope-allow",
+      "tool": "Bash",
+      "description": "Allow only plain rm and find -delete statements joined by &&, every target strictly inside a git work tree under ~/mystuff, the temp dirs or ~/Downloads; any other command gets no decision here",
+      "pipeline": [
+        {
+          "stage": "rm-scope-safe",
+          "repos_under": ["~/mystuff"],
+          "dirs": ["/tmp", "/private/tmp", "$TMPDIR", "~/Downloads"]
+        },
+        { "stage": "allow" }
+      ]
+    },
+    {
+      "id": "block-find-unbounded",
+      "tool": "Bash",
+      "description": "Block only unbounded find. Piped or depth-limited forms pass; the redirect names no tool, since Glob is absent in some sessions",
+      "pipeline": [
+        { "stage": "has-pipe", "negate": true },
+        { "stage": "command-prefix", "args": ["find "] },
+        { "stage": "command-regex", "negate": true, "patterns": [
+          "(^|\\s)-maxdepth\\s+[0-9]+",
+          "(^|\\s)-quit(\\s|$)"
+        ] },
+        { "stage": "deny", "message": "Unbounded find floods context. Bound it (-maxdepth 3), pipe it (| head -50), or run it in the sandbox: ctx_execute(language: \"shell\", code: \"find ...\"). Use the Glob tool if this session has one — do not assume it exists." }
       ]
     },
     {

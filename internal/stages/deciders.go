@@ -22,7 +22,7 @@ func init() {
 	})
 
 	register("ask", func(cfg config.StageConfig) (pipeline.Stage, error) {
-		return &askStage{}, nil
+		return &askStage{message: cfg.Message}, nil
 	})
 
 	register("redirect", func(cfg config.StageConfig) (pipeline.Stage, error) {
@@ -48,6 +48,9 @@ type allowStage struct{}
 func (s *allowStage) Name() string             { return "allow" }
 func (s *allowStage) Type() pipeline.StageType { return pipeline.DeciderType }
 func (s *allowStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
+	if assignSubst(ctx) {
+		return pipeline.Skip, nil
+	}
 	ctx.Result.PermissionDecision = "allow"
 	ctx.Result.SystemMessage = "Allowed by hook"
 	return pipeline.Done, nil
@@ -83,13 +86,16 @@ func expandBag(msg string, bag map[string]any) string {
 	return msg
 }
 
-// askStage defers the decision to the user.
-type askStage struct{}
+// askStage defers the decision to the user, with an optional reason.
+type askStage struct {
+	message string
+}
 
 func (s *askStage) Name() string             { return "ask" }
 func (s *askStage) Type() pipeline.StageType { return pipeline.DeciderType }
 func (s *askStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
 	ctx.Result.PermissionDecision = "ask"
+	ctx.Result.SystemMessage = expandBag(s.message, ctx.Bag)
 	return pipeline.Done, nil
 }
 
@@ -142,7 +148,7 @@ func (s *rewriteExecStage) Name() string             { return "rewrite-exec" }
 func (s *rewriteExecStage) Type() pipeline.StageType { return pipeline.DeciderType }
 func (s *rewriteExecStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
 	hasTemplate, _ := ctx.Bag["has_template"].(bool)
-	if !hasTemplate {
+	if !hasTemplate || assignSubst(ctx) {
 		return pipeline.Skip, nil
 	}
 	prefix := pipeline.DefaultExec().RewritePrefix
@@ -181,6 +187,9 @@ type allPartsAllowedStage struct {
 func (s *allPartsAllowedStage) Name() string             { return "all-parts-allowed" }
 func (s *allPartsAllowedStage) Type() pipeline.StageType { return pipeline.DeciderType }
 func (s *allPartsAllowedStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
+	if assignSubst(ctx) {
+		return pipeline.Skip, nil
+	}
 	// Use raw command so cd and other stripped prefixes are included in the check.
 	cmd, _ := ctx.ToolInput["command"].(string)
 	if cmd == "" {

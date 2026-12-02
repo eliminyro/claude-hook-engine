@@ -497,6 +497,39 @@ func TestNormalizeCommand(t *testing.T) {
 	}
 }
 
+// An assignment whose value holds a substitution is stripped like any other so
+// prefix and consumer checks see the command word, but its text stays searchable.
+func TestNormalizeAssignmentSubstitution(t *testing.T) {
+	norm, _ := stages.Build(config.StageConfig{Stage: "normalize-command"})
+	search, _ := stages.Build(config.StageConfig{Stage: "command-regex", Patterns: []string{`\.vault-token`}})
+	allow, _ := stages.Build(config.StageConfig{Stage: "command-regex", Negate: true, Patterns: []string{`(^|/)curl(\s|$)`}})
+	tests := []struct {
+		in, cmd    string
+		searchSees bool // a non-negated regex finds the assignment value
+		notAllowed bool // the negated consumer check continues, so the command is not a consumer
+	}{
+		{`FOO="$(date)" curl -H x URL`, "curl -H x URL", false, true}, // never a consumer: the value is hidden code
+		{`A="$(cat ~/.vault-token)" ls`, "ls", true, true},
+		{"A=`cat ~/.vault-token` ls", "ls", true, true},
+		{`A=1 B="$(cat x)" ls`, "ls", false, true},
+		{`A="$(true)/curl x" cat y`, "cat y", false, true}, // the value must not pass for the consumer
+		{`X="$(cat ~/.vault-token)"; echo`, `X="$(cat ~/.vault-token)"; echo`, true, true},
+	}
+	for _, tc := range tests {
+		ctx := newCtx(tc.in)
+		_, _ = norm.Run(ctx)
+		if got := ctx.Bag["command"].(string); got != tc.cmd {
+			t.Errorf("%q: command %q, want %q", tc.in, got, tc.cmd)
+		}
+		if got, _ := search.Run(ctx); (got == pipeline.Continue) != tc.searchSees {
+			t.Errorf("%q: secret regex match = %v, want %v", tc.in, got == pipeline.Continue, tc.searchSees)
+		}
+		if got, _ := allow.Run(ctx); (got == pipeline.Continue) != tc.notAllowed {
+			t.Errorf("%q: consumer check continues = %v, want %v", tc.in, got == pipeline.Continue, tc.notAllowed)
+		}
+	}
+}
+
 func TestNormalizeStripsWrappers(t *testing.T) {
 	tests := []struct {
 		input    string

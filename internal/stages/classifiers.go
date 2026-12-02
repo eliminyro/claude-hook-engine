@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/eliminyro/claude-hook-engine/internal/config"
 	"github.com/eliminyro/claude-hook-engine/internal/pipeline"
@@ -32,6 +33,10 @@ func init() {
 
 	register("has-subshell", func(cfg config.StageConfig) (pipeline.Stage, error) {
 		return &hasSubshellStage{negate: cfg.Negate}, nil
+	})
+
+	register("has-assign-subst", func(cfg config.StageConfig) (pipeline.Stage, error) {
+		return &hasAssignSubstStage{negate: cfg.Negate}, nil
 	})
 
 	register("has-template", func(cfg config.StageConfig) (pipeline.Stage, error) {
@@ -136,13 +141,68 @@ var wrapperPrefixRes = []*regexp.Regexp{
 
 func (s *normalizeCommandStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
 	raw, _ := ctx.ToolInput["command"].(string)
-	ctx.Bag["command"] = normalizeCommand(raw)
+	cmd, assigns := normalizeCommandParts(raw)
+	ctx.Bag["command"] = cmd
+	ctx.Bag["command_assignments"] = assigns
+	ctx.Bag["assign_subst"] = hasAssignSubst(raw)
 	return pipeline.Continue, nil
+}
+
+// assignSubstFallbackRe covers a command the parser rejects.
+var assignSubstFallbackRe = regexp.MustCompile("(^|[\\s;&|(])[A-Za-z_][A-Za-z0-9_]*=\\S*(\\$\\(|`)")
+
+// hasAssignSubst reports a command-prefix assignment (VAR=$(...) cmd) whose value
+// runs a command substitution: hidden code that the allow and rewrite stages must not pass.
+func hasAssignSubst(raw string) bool {
+	f, err := syntax.NewParser().Parse(strings.NewReader(raw), "")
+	if err != nil {
+		return assignSubstFallbackRe.MatchString(raw)
+	}
+	found := false
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 0 {
+			for _, a := range call.Assigns {
+				syntax.Walk(a, func(m syntax.Node) bool {
+					if _, ok := m.(*syntax.CmdSubst); ok {
+						found = true
+					}
+					return !found
+				})
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func assignSubst(ctx *pipeline.PipelineContext) bool {
+	v, _ := ctx.Bag["assign_subst"].(bool)
+	return v
+}
+
+// hasAssignSubstStage matches a command with a substitution in a prefix assignment.
+type hasAssignSubstStage struct{ negate bool }
+
+func (s *hasAssignSubstStage) Name() string             { return "has-assign-subst" }
+func (s *hasAssignSubstStage) Type() pipeline.StageType { return pipeline.ClassifierType }
+func (s *hasAssignSubstStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
+	if assignSubst(ctx) != s.negate {
+		return pipeline.Continue, nil
+	}
+	return pipeline.Skip, nil
 }
 
 // normalizeCommand only ever removes a prefix, so the result is a suffix of raw.
 func normalizeCommand(raw string) string {
+	cmd, _ := normalizeCommandParts(raw)
+	return cmd
+}
+
+// normalizeCommandParts also returns the leading VAR=value assignments it
+// stripped, so rules can still inspect their values.
+func normalizeCommandParts(raw string) (string, string) {
 	cmd := strings.TrimLeft(raw, " \t")
+	var assigns strings.Builder
 
 	// Strip leading "cd <path> &&" or "cd <path>;" prefixes (loop for chained cd's).
 	for cdPrefixRe.MatchString(cmd) {
@@ -157,11 +217,22 @@ func normalizeCommand(raw string) string {
 			if loc == nil {
 				break
 			}
+			// The regex cannot find the end of a value holding a substitution; the parser can.
+			if assign := cmd[:loc[1]]; strings.Contains(assign, "$(") || strings.Contains(assign, "`") {
+				end, ok := leadingAssignEnd(cmd)
+				if !ok {
+					break
+				}
+				assigns.WriteString(cmd[:end] + " ")
+				cmd = strings.TrimLeft(cmd[end:], " \t")
+				continue
+			}
 			rest := cmd[loc[1]:]
 			// After the assignment there must be a space/tab before the real command.
 			if len(rest) == 0 || (rest[0] != ' ' && rest[0] != '\t') {
 				break
 			}
+			assigns.WriteString(cmd[:loc[1]] + " ")
 			cmd = strings.TrimLeft(rest, " \t")
 		}
 	}
@@ -185,7 +256,22 @@ func normalizeCommand(raw string) string {
 		}
 	}
 
-	return cmd
+	return cmd, assigns.String()
+}
+
+// leadingAssignEnd returns the offset where the command word starts after the
+// leading assignments of cmd's first statement.
+func leadingAssignEnd(cmd string) (int, bool) {
+	f, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
+	if err != nil || len(f.Stmts) == 0 {
+		return 0, false
+	}
+	call, ok := f.Stmts[0].Cmd.(*syntax.CallExpr)
+	if !ok || len(call.Assigns) == 0 || len(call.Args) == 0 {
+		return 0, false
+	}
+	end := int(call.Args[0].Pos().Offset())
+	return end, end > 0 && end <= len(cmd)
 }
 
 // commandPrefixStage filters by command prefix.
@@ -565,12 +651,21 @@ func (s *commandRegexStage) Name() string             { return "command-regex" }
 func (s *commandRegexStage) Type() pipeline.StageType { return pipeline.ClassifierType }
 func (s *commandRegexStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
 	cmd := ctx.Command()
+	// Assignment values are searched too, except for an allow list (negate), which
+	// must judge the command word alone and never passes hidden code in an assignment.
+	assigns, _ := ctx.Bag["command_assignments"].(string)
+	if s.negate {
+		assigns = ""
+	}
 	found := false
 	for _, re := range s.patterns {
-		if re.MatchString(cmd) {
+		if re.MatchString(cmd) || (assigns != "" && re.MatchString(assigns)) {
 			found = true
 			break
 		}
+	}
+	if s.negate && assignSubst(ctx) {
+		found = false
 	}
 	matched := found
 	if s.negate {
