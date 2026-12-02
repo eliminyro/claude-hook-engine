@@ -1,9 +1,12 @@
 package hook
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestResolveSimpleSecretBlocksFileOutsideHome(t *testing.T) {
@@ -80,5 +83,21 @@ func TestResolveSimpleSecretLiteral(t *testing.T) {
 func TestResolveSimpleSecretPassthrough(t *testing.T) {
 	if got := resolveSimpleSecret("http://x"); got != "http://x" {
 		t.Errorf("http://x passthrough: expected %q, got %q", "http://x", got)
+	}
+}
+
+func TestCallToolTimeoutHonoursTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"text":"ok"}]}}`))
+	}))
+	defer srv.Close()
+
+	if _, err := callToolTimeout(srv.URL, "key", "t", nil, 50*time.Millisecond); err == nil {
+		t.Error("50ms timeout against a 150ms server should fail")
+	}
+	got, err := callToolTimeout(srv.URL, "key", "t", nil, 2*time.Second)
+	if err != nil || got != "ok" {
+		t.Errorf("2s timeout: got %q, err %v; want ok, nil", got, err)
 	}
 }

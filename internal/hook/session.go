@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,11 +20,18 @@ import (
 type sessionInput struct {
 	SessionID string `json:"session_id"`
 	CWD       string `json:"cwd"`
+
+	TranscriptPath string `json:"transcript_path"`
+	Source         string `json:"source"`
+	Reason         string `json:"reason"`
 }
 
 // HandleSessionStart maps the working directory to a known project
 // and returns a context hint as additionalContext JSON.
 func HandleSessionStart(r io.Reader, rulesPath string) (string, error) {
+	if os.Getenv(journalChildEnv) != "" {
+		return "", nil
+	}
 	var inp sessionInput
 	if err := json.NewDecoder(r).Decode(&inp); err != nil {
 		return "", fmt.Errorf("decoding session-start input: %w", err)
@@ -32,6 +40,10 @@ func HandleSessionStart(r io.Reader, rulesPath string) (string, error) {
 	cfg, err := config.Load(rulesPath)
 	if err != nil {
 		return "", fmt.Errorf("session-start: %w", err)
+	}
+
+	if inp.Source == "compact" {
+		journalTrigger(cfg, inp, journalCompact)
 	}
 
 	// Build project hint if CWD matches a known project.
@@ -142,12 +154,18 @@ func buildProjectHint(name string, proj config.ProjectConfig) string {
 // callTool invokes one memory-mcp tool over HTTP and returns result.content[0].text.
 // Any error yields "" — a fetch is best-effort and never fails session start.
 func callTool(url, apiKey, name string, args map[string]any) string {
+	out, _ := callToolTimeout(url, apiKey, name, args, 5*time.Second)
+	return out
+}
+
+// callToolTimeout is callTool with its own timeout and the failure reason returned.
+func callToolTimeout(url, apiKey, name string, args map[string]any, timeout time.Duration) (string, error) {
 	if url == "" || apiKey == "" {
-		return ""
+		return "", errors.New("memory_mcp url or api_key unset")
 	}
 	resolvedKey := resolveSimpleSecret(apiKey)
 	if resolvedKey == "" {
-		return ""
+		return "", errors.New("api_key unresolved")
 	}
 	reqBody, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -156,33 +174,33 @@ func callTool(url, apiKey, name string, args map[string]any) string {
 		"params":  map[string]any{"name": name, "arguments": args},
 	})
 	if err != nil {
-		return ""
+		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(reqBody))
 	if err != nil {
-		return ""
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Authorization", "Bearer "+resolvedKey)
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: timeout}).Do(req)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	// 1 MB cap: an assembled prompt (root + includes) is far larger than an index.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return ""
+		return "", err
 	}
 	jsonData := extractSSEData(body)
 	if jsonData == nil {
-		return ""
+		return "", errors.New("no data in response")
 	}
 	var rpcResp struct {
 		Result *struct {
@@ -192,12 +210,12 @@ func callTool(url, apiKey, name string, args map[string]any) string {
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(jsonData, &rpcResp); err != nil {
-		return ""
+		return "", err
 	}
 	if rpcResp.Result == nil || len(rpcResp.Result.Content) == 0 {
-		return ""
+		return "", errors.New("empty result")
 	}
-	return rpcResp.Result.Content[0].Text
+	return rpcResp.Result.Content[0].Text, nil
 }
 
 func fetchIndex(url, apiKey string) string {

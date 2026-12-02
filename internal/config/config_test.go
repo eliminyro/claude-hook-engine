@@ -156,3 +156,20 @@ func TestLoadMissingFile(t *testing.T) {
 		t.Fatal("expected error for missing file")
 	}
 }
+
+func TestJournalDefaults(t *testing.T) {
+	cfg, err := config.Load(writeTestConfig(t, `{"version": 2}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Journal.Enabled || cfg.Journal.ModelOrDefault() != "haiku" {
+		t.Errorf("defaults: %+v", cfg.Journal)
+	}
+	cfg, err = config.Load(writeTestConfig(t, `{"version": 2, "journal": {"enabled": true, "model": "sonnet"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Journal.Enabled || cfg.Journal.ModelOrDefault() != "sonnet" {
+		t.Errorf("explicit: %+v", cfg.Journal)
+	}
+}

@@ -28,6 +28,24 @@ type Config struct {
 	Projects           map[string]ProjectConfig           `json:"projects" yaml:"projects"`
 	MemoryMCP          MemoryMCPConfig                    `json:"memory_mcp" yaml:"memory_mcp"`
 	SelfUpdate         SelfUpdateConfig                   `json:"self_update" yaml:"self_update"`
+	Journal            JournalConfig                      `json:"journal" yaml:"journal"`
+}
+
+// JournalConfig switches the compact/clear session summaries written to the
+// memory-mcp journal. Off unless Enabled.
+type JournalConfig struct {
+	Enabled bool   `json:"enabled" yaml:"enabled"`
+	Model   string `json:"model" yaml:"model"` // claude -p model; haiku when unset
+}
+
+const defaultJournalModel = "haiku"
+
+// ModelOrDefault is the summarising model, haiku when unset.
+func (j JournalConfig) ModelOrDefault() string {
+	if j.Model == "" {
+		return defaultJournalModel
+	}
+	return j.Model
 }
 
 // SelfUpdateConfig points the updater at a GitHub repository's releases and at
