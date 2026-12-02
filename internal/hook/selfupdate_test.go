@@ -168,7 +168,7 @@ func TestSelfUpdate_DevVersionMakesNoRequest(t *testing.T) {
 	state := t.TempDir()
 
 	for _, v := range []string{devVersion, ""} {
-		if got := selfUpdate(cfgFor(target, state), v); got != "" {
+		if got := selfUpdate(cfgFor(target, state), v, ""); got != "" {
 			t.Errorf("version %q must not update; got %q", v, got)
 		}
 	}
@@ -190,7 +190,7 @@ func TestSelfUpdate_ThrottleIsCheckedBeforeTheSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := selfUpdate(cfgFor(target, state), "v1.0.0"); got != "" {
+	if got := selfUpdate(cfgFor(target, state), "v1.0.0", ""); got != "" {
 		t.Errorf("a fresh stamp must suppress the check; got %q", got)
 	}
 	if n := hits.Load(); n != 0 {
@@ -201,7 +201,7 @@ func TestSelfUpdate_ThrottleIsCheckedBeforeTheSocket(t *testing.T) {
 	if err := os.Chtimes(stamp, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if got := selfUpdate(cfgFor(target, state), "v1.0.0"); got == "" {
+	if got := selfUpdate(cfgFor(target, state), "v1.0.0", ""); got == "" {
 		t.Error("a stale stamp must allow the check to run")
 	}
 	if hits.Load() == 0 {
@@ -217,7 +217,7 @@ func TestSelfUpdate_EqualTagDownloadsNothing(t *testing.T) {
 	_, hits := releaseServer(t, "v1.0.0", platformAssets("v1.0.0"))
 	target := installedBinary(t)
 
-	if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0"); got != "" {
+	if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", ""); got != "" {
 		t.Errorf("the running tag is already latest; got %q", got)
 	}
 	if n := hits.Load(); n != 1 {
@@ -230,7 +230,7 @@ func TestSelfUpdate_NewTagInstallsAndReports(t *testing.T) {
 	releaseServer(t, "v1.1.0", platformAssets("v1.1.0"))
 	target := installedBinary(t)
 
-	notice := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0")
+	notice := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", "")
 	if !strings.Contains(notice, "v1.1.0") || !strings.Contains(notice, "v1.0.0") {
 		t.Fatalf("notice must name both versions; got %q", notice)
 	}
@@ -264,7 +264,7 @@ func TestSelfUpdate_YoungReleaseWaitsUntilItAges(t *testing.T) {
 	state := t.TempDir()
 	stamp := filepath.Join(state, selfUpdateStamp)
 
-	if got := selfUpdate(cfgFor(target, state), "v1.0.0"); got != "" {
+	if got := selfUpdate(cfgFor(target, state), "v1.0.0", ""); got != "" {
 		t.Errorf("a release younger than the minimum age must not install; got %q", got)
 	}
 	if n := hits.Load(); n != 1 {
@@ -282,7 +282,7 @@ func TestSelfUpdate_YoungReleaseWaitsUntilItAges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := selfUpdate(cfgFor(target, state), "v1.0.0"); !strings.Contains(got, "v1.1.0") {
+	if got := selfUpdate(cfgFor(target, state), "v1.0.0", ""); !strings.Contains(got, "v1.1.0") {
 		t.Fatalf("an aged release must install; got %q", got)
 	}
 	body, err := os.ReadFile(target)
@@ -303,7 +303,7 @@ func TestSelfUpdate_UnknownPublishTimeInstallsNothing(t *testing.T) {
 			_, hits := releaseServerAt(t, "v1.1.0", platformAssets("v1.1.0"), publishedRaw(raw))
 			target := installedBinary(t)
 
-			if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0"); got != "" {
+			if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", ""); got != "" {
 				t.Errorf("an unestablished release age must not install; got %q", got)
 			}
 			if n := hits.Load(); n != 1 {
@@ -320,7 +320,7 @@ func TestSelfUpdate_ConfiguredMinAgeReplacesTheDefault(t *testing.T) {
 	cfg := cfgFor(target, t.TempDir())
 	cfg.MinReleaseAge = "10s"
 
-	if got := selfUpdate(cfg, "v1.0.0"); !strings.Contains(got, "v1.1.0") {
+	if got := selfUpdate(cfg, "v1.0.0", ""); !strings.Contains(got, "v1.1.0") {
 		t.Fatalf("a release older than the configured minimum must install; got %q", got)
 	}
 }
@@ -333,7 +333,7 @@ func TestSelfUpdate_CorruptDownloadIsDiscarded(t *testing.T) {
 	releaseServer(t, "v1.1.0", assets)
 	target := installedBinary(t)
 
-	if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0"); got != "" {
+	if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", ""); got != "" {
 		t.Errorf("a checksum mismatch must not report an install; got %q", got)
 	}
 	assertUnchanged(t, target)
@@ -351,7 +351,7 @@ func TestSelfUpdate_UnrunnableDownloadIsDiscarded(t *testing.T) {
 			releaseServer(t, "v1.1.0", assets)
 			target := installedBinary(t)
 
-			if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0"); got != "" {
+			if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", ""); got != "" {
 				t.Errorf("a failed smoke test must not report an install; got %q", got)
 			}
 			assertUnchanged(t, target)
@@ -365,7 +365,7 @@ func TestSelfUpdate_NoAssetForThisPlatform(t *testing.T) {
 	releaseServer(t, "v1.1.0", assets)
 	target := installedBinary(t)
 
-	if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0"); got != "" {
+	if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", ""); got != "" {
 		t.Errorf("no asset for this platform must be a no-op; got %q", got)
 	}
 	assertUnchanged(t, target)
@@ -387,7 +387,7 @@ func TestSelfUpdate_BrokenAPIIsSilent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			withAPIBase(t, base)
 			target := installedBinary(t)
-			if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0"); got != "" {
+			if got := selfUpdate(cfgFor(target, t.TempDir()), "v1.0.0", ""); got != "" {
 				t.Errorf("a broken API must be silent; got %q", got)
 			}
 			assertUnchanged(t, target)
@@ -407,7 +407,7 @@ func TestSelfUpdate_AbsentConfigMakesNoRequest(t *testing.T) {
 	}
 	t.Setenv("HOME", "")
 	for name, cfg := range cases {
-		if got := selfUpdate(cfg, "v1.0.0"); got != "" {
+		if got := selfUpdate(cfg, "v1.0.0", ""); got != "" {
 			t.Errorf("%s: expected no update, got %q", name, got)
 		}
 	}

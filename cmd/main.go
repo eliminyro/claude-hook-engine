@@ -16,7 +16,7 @@ func main() {
 	hook.Version = version
 
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: claude-hook-engine <pre|post|session-start|session-end|update|version> [args...]")
+		fmt.Fprintln(os.Stderr, "usage: claude-hook-engine <pre|post|session-start|session-end|update|check-rules|version> [args...]")
 		os.Exit(1)
 	}
 
@@ -35,6 +35,15 @@ func main() {
 		}
 	case "update":
 		if err := runUpdate(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "check-rules":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "usage: claude-hook-engine check-rules <rules-file>")
+			os.Exit(1)
+		}
+		if err := hook.CheckRules(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

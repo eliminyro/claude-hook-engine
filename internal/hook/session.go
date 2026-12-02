@@ -92,7 +92,7 @@ func HandleSessionStart(r io.Reader, rulesPath string) (string, error) {
 	}
 
 	// Self-update is silent unless it actually installed something.
-	if line := selfUpdate(cfg.SelfUpdate, Version); line != "" {
+	if line := selfUpdate(cfg.SelfUpdate, Version, rulesPath); line != "" {
 		notices = append(notices, line)
 	}
 

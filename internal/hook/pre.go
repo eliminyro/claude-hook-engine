@@ -2,6 +2,7 @@ package hook
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -130,7 +131,12 @@ func compileRules(cfg *config.Config) ([]pipeline.RuleExec, error) {
 // first tries a newer release, the usual fix for rules ahead of the binary; each
 // hook call is a fresh process, so an installed update applies from the next call.
 func failClosed(cfg *config.Config, cause error) (string, error) {
-	next := "Run `claude-hook-engine update`, or fix ~/.claude/hooks/rules.json."
+	file := "~/.claude/hooks/rules.json"
+	var localErr *config.LocalSettingsError
+	if errors.As(cause, &localErr) {
+		file = "the rules.local.json named above"
+	}
+	next := "Run `claude-hook-engine update`, or fix " + file + "."
 	if cfg != nil {
 		if line := recoveryUpdate(cfg.SelfUpdate, Version); line != "" {
 			next = line + " Retry the call."

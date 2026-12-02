@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -56,12 +57,22 @@ type SelfUpdateConfig struct {
 	StateDir      string `json:"state_dir" yaml:"state_dir"`             // holds the throttle stamp file
 	CheckInterval string `json:"check_interval" yaml:"check_interval"`   // duration; 24h when unset
 	MinReleaseAge string `json:"min_release_age" yaml:"min_release_age"` // duration; 3h when unset
+	RulesBranch   string `json:"rules_branch" yaml:"rules_branch"`       // branch holding rules.json; master when unset
 }
 
 const (
 	defaultCheckInterval = 24 * time.Hour
 	defaultMinReleaseAge = 3 * time.Hour
+	defaultRulesBranch   = "master"
 )
+
+// RulesBranchOrDefault is the branch the rules sync fetches rules.json from.
+func (s SelfUpdateConfig) RulesBranchOrDefault() string {
+	if s.RulesBranch == "" {
+		return defaultRulesBranch
+	}
+	return s.RulesBranch
+}
 
 // Interval is the configured check interval, falling back to the default when
 // unset or unparsable — a typo must not turn into a check on every session.
@@ -149,10 +160,17 @@ type StageConfig struct {
 	Max    int      `json:"max,omitempty" yaml:"max,omitempty"`
 }
 
+// LocalPath is the machine-only settings file that sits next to a rules file:
+// rules.json -> rules.local.json.
+func LocalPath(rulesFile string) string {
+	return strings.TrimSuffix(rulesFile, filepath.Ext(rulesFile)) + ".local.json"
+}
+
 // Load reads and parses a rules config file. Supports JSON and YAML.
-// If path has no extension, tries .json, .yaml, .yml in order.
+// If path has no extension, tries .json, .yaml, .yml in order. A sibling
+// <name>.local.json is merged over it, see mergeLocal.
 func Load(path string) (*Config, error) {
-	resolvedPath, err := resolveConfigPath(path)
+	resolvedPath, err := ResolvePath(path)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +193,10 @@ func Load(path string) (*Config, error) {
 		}
 	}
 
+	if err := mergeLocal(&cfg, LocalPath(resolvedPath)); err != nil {
+		return nil, &LocalSettingsError{Err: err}
+	}
+
 	if cfg.Version == 0 {
 		cfg.Version = 1
 	}
@@ -188,8 +210,48 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// resolveConfigPath finds the config file, trying multiple extensions if needed.
-func resolveConfigPath(path string) (string, error) {
+// LocalSettingsError marks a failure caused by the local settings file, so
+// callers can tell it from a fault in the rules file itself.
+type LocalSettingsError struct{ Err error }
+
+func (e *LocalSettingsError) Error() string { return e.Err.Error() }
+func (e *LocalSettingsError) Unwrap() error { return e.Err }
+
+// mergeLocal replaces every top-level key the local file sets. The local file
+// is settings only: rules stay in the rules file. A missing file is fine.
+func mergeLocal(cfg *Config, path string) error {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading local settings: %w", err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return fmt.Errorf("parsing local settings %s: %w", path, err)
+	}
+	for _, k := range []string{"pre", "post"} {
+		if _, ok := keys[k]; ok {
+			return fmt.Errorf("local settings %s must not hold %q: rules belong in the rules file", path, k)
+		}
+	}
+	// Zero each field the file sets, so decoding replaces it instead of merging into it.
+	v := reflect.ValueOf(cfg).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+		if _, ok := keys[name]; ok {
+			v.Field(i).SetZero()
+		}
+	}
+	if err := json.Unmarshal(data, cfg); err != nil {
+		return fmt.Errorf("parsing local settings %s: %w", path, err)
+	}
+	return nil
+}
+
+// ResolvePath finds the config file, trying multiple extensions if needed.
+func ResolvePath(path string) (string, error) {
 	// If path exists as-is, use it
 	if _, err := os.Stat(path); err == nil {
 		return path, nil

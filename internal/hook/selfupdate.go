@@ -67,7 +67,7 @@ func assetName() string {
 // selfUpdate installs the latest release over the configured binary when its
 // tag differs from the running one. Every failure is a silent no-op — the hook
 // runs on every session, so a broken update must never break the session.
-func selfUpdate(cfg config.SelfUpdateConfig, version string) string {
+func selfUpdate(cfg config.SelfUpdateConfig, version, rulesPath string) string {
 	if cfg.Repo == "" || cfg.BinaryPath == "" || cfg.StateDir == "" {
 		return ""
 	}
@@ -90,7 +90,13 @@ func selfUpdate(cfg config.SelfUpdateConfig, version string) string {
 	line, err := update(cfg, version, false)
 	if err != nil {
 		slog.Debug("self-update", "repo", cfg.Repo, "error", err)
-		return ""
+	}
+	// Rules ride the same schedule, and sync whether or not a binary was installed.
+	rules, updated := syncRules(cfg, rulesPath)
+	if updated {
+		line = strings.TrimSpace(line + " " + rules)
+	} else if rules != "" {
+		slog.Debug("self-update", "rules", rules)
 	}
 	return line
 }
@@ -119,11 +125,9 @@ func recoveryUpdate(cfg config.SelfUpdateConfig, version string) string {
 	return line
 }
 
-// Update runs the same update deliberately, on demand. Asking for it overrides
-// the scheduling gates the session path applies — the throttle stamp, the dev
-// guard, and the release-age window — while every safety check still runs:
-// checksum, smoke test, atomic rename. Unlike the session path it reports
-// failure instead of swallowing it.
+// Update installs the latest release when its tag differs from the running one,
+// skipping the throttle, dev guard and release-age window, then syncs rules.json
+// from the repo. It returns a summary line, and failures come back as errors.
 func Update(rulesPath string) (string, error) {
 	cfg, err := config.Load(rulesPath)
 	if err != nil {
@@ -143,6 +147,9 @@ func Update(rulesPath string) (string, error) {
 	// update stays silent when nothing was installed; a command must still answer.
 	if line == "" {
 		line = fmt.Sprintf("claude-hook-engine is already at %s.", Version)
+	}
+	if rules, _ := syncRules(sc, rulesPath); rules != "" {
+		line += "\n" + rules
 	}
 	// A manual update resets the throttle: the next session has nothing to check.
 	if dir := expandHome(sc.StateDir); dir != "" {
