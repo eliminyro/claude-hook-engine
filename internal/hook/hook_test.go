@@ -300,8 +300,13 @@ func TestProductionMRDescriptionRules(t *testing.T) {
 
 func preOutput(t *testing.T, command string) map[string]any {
 	t.Helper()
+	return preOutputTool(t, "Bash", command)
+}
+
+func preOutputTool(t *testing.T, tool, command string) map[string]any {
+	t.Helper()
 	b, _ := json.Marshal(map[string]any{
-		"tool_name": "Bash", "tool_input": map[string]any{"command": command}, "session_id": "s", "cwd": "/tmp",
+		"tool_name": tool, "tool_input": map[string]any{"command": command}, "session_id": "s", "cwd": "/tmp",
 	})
 	out, err := hook.HandlePre(bytes.NewReader(b), "../../rules.json")
 	if err != nil {
@@ -391,6 +396,54 @@ func TestProductionRmScopeRules(t *testing.T) {
 		if reason, _ := h["permissionDecisionReason"].(string); !strings.Contains(reason, tc.reason) {
 			t.Errorf("%q: reason %q lacks %q", tc.command, reason, tc.reason)
 		}
+	}
+}
+
+func TestProductionCIPollingDeny(t *testing.T) {
+	tests := []struct {
+		name, tool, command, want string // want "!deny": any decision but deny
+	}{
+		{"gh run list", "Bash", "gh run list --limit 5", "deny"},
+		{"gh pr checks", "Bash", "gh pr checks 12 --watch", "deny"},
+		{"gh pr view rollup", "Bash", "gh pr view 12 --json statusCheckRollup", "deny"},
+		{"gh api runs", "Bash", "gh api repos/o/r/actions/runs?per_page=1", "deny"},
+		{"gh api commit status", "Bash", "gh api repos/o/r/commits/abc123/status", "deny"},
+		{"gh api check-runs", "Bash", "gh api repos/o/r/commits/abc123/check-runs", "deny"},
+		{"gh global flags", "Bash", "gh -R o/r --hostname h.example run view 5", "deny"},
+		{"glab ci", "Bash", "glab ci status", "deny"},
+		{"glab global flags", "Bash", "glab -R g/p ci trace", "deny"},
+		{"glab api", "Bash", "glab api projects/1/pipelines", "deny"},
+		{"woodpecker-cli", "Bash", "woodpecker-cli pipeline ls eliminyro/homelab", "deny"},
+		{"woodpecker global flags", "Bash", "woodpecker-cli --server https://ci.example.com -t tok pipeline info o/r 3", "deny"},
+		{"curl woodpecker api", "Bash", "curl -s -H 'Authorization: Bearer x' https://ci.example.com/api/repos/3/pipelines", "deny"},
+		{"curl github api", "Bash", "curl -s https://api.github.com/repos/o/r/actions/runs", "deny"},
+		{"bash -c", "Bash", "bash -c 'gh run list'", "deny"},
+		{"command substitution", "Bash", "echo $(gh pr checks 5)", "deny"},
+		{"xargs", "Bash", "echo 5 | xargs gh run view", "deny"},
+		{"env wrapper", "Bash", "env GH_TOKEN=x gh run list", "deny"},
+		{"monitor loop", "Monitor", "while true; do gh run list --limit 1; sleep 30; done", "deny"},
+		{"commit message", "Bash", `curl -sf https://x/health && git commit -m "49 | fix: stop gh run list polling"`, "!deny"},
+		{"echo pipelines", "Bash", `curl -sf https://x/health && echo "see /pipelines"`, "!deny"},
+		{"comment body", "Bash", "gh api repos/o/r/issues/5/comments -f body='gh pr checks shows green'", "!deny"},
+		{"slack body", "Bash", `curl -d '{"text":"pipelines green"}' https://hooks.example.com/x`, "!deny"},
+		{"gh run rerun", "Bash", "gh run rerun 5", "!deny"},
+		{"gh api POST", "Bash", "gh api -X POST repos/o/r/actions/runs/1/rerun", "!deny"},
+		{"gh pr merge", "Bash", "gh pr merge 5 --auto --squash", "!deny"},
+		{"woodpecker start", "Bash", "woodpecker-cli pipeline start eliminyro/homelab 12", "!deny"},
+		{"docs page", "Bash", "curl https://docs.gitlab.com/ee/ci/pipelines/", "!deny"},
+		{"skill pipes", "Bash", "skill pipes watch homelab --pr 5 | grep -E --line-buffered 'failure'", "!deny"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := preOutputTool(t, tc.tool, tc.command)
+			got, _ := h["permissionDecision"].(string)
+			if ok := got == tc.want || (tc.want == "!deny" && got != "deny"); !ok {
+				t.Errorf("%s %q: decision %q, want %q (%v)", tc.tool, tc.command, got, tc.want, h)
+			}
+			if reason, _ := h["permissionDecisionReason"].(string); tc.want == "deny" && !strings.Contains(reason, "skill pipes") {
+				t.Errorf("%q: reason %q lacks skill pipes", tc.command, reason)
+			}
+		})
 	}
 }
 
