@@ -139,6 +139,10 @@ type StageConfig struct {
 	Verb        []string          `json:"verb,omitempty" yaml:"verb,omitempty"`
 	GlobalFlags map[string]string `json:"global-flags,omitempty" yaml:"global-flags,omitempty"`
 
+	// rm-scope stage fields: git work trees under ReposUnder and the plain Dirs are safe to delete in
+	ReposUnder []string `json:"repos_under,omitempty" yaml:"repos_under,omitempty"`
+	Dirs       []string `json:"dirs,omitempty" yaml:"dirs,omitempty"`
+
 	// Edit/Write payload stage fields
 	Fields []string `json:"fields,omitempty" yaml:"fields,omitempty"`
 	Exempt []string `json:"exempt,omitempty" yaml:"exempt,omitempty"`
