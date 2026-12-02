@@ -16,7 +16,7 @@ func main() {
 	hook.Version = version
 
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: claude-hook-engine <pre|post|session-start|update|version> [args...]")
+		fmt.Fprintln(os.Stderr, "usage: claude-hook-engine <pre|post|session-start|session-end|update|version> [args...]")
 		os.Exit(1)
 	}
 
@@ -40,6 +40,20 @@ func main() {
 		}
 	case "session-start":
 		if err := runSessionStart(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "session-end":
+		// A journal failure must never fail the hook.
+		if err := hook.HandleSessionEnd(os.Stdin, rulesPath()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	case "journal-write":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "usage: claude-hook-engine journal-write <payload-file>")
+			os.Exit(1)
+		}
+		if err := hook.RunJournalWrite(os.Args[2], rulesPath()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
