@@ -355,6 +355,24 @@
       ]
     },
     {
+      "id": "ci-polling-deny",
+      "tool": "Bash",
+      "description": "Deny hand-rolled CI status queries (gh, glab, woodpecker-cli, curl/wget to pipeline APIs); CI is watched through skill pipes. ci-query matches parsed calls, so quoted text does not trigger. Must precede subshell-allow.",
+      "pipeline": [
+        { "stage": "ci-query" },
+        { "stage": "deny", "message": "Use skill pipes for CI: `skill pipes watch <repo> --pr N|--commit SHA` (inside Monitor, piped through grep -E --line-buffered 'failure|error|killed|pipeline:.*(success|failure)'), `skill pipes status|logs|pipelines`. If a watch times out or finds no pipeline yet, re-arm the same watch." }
+      ]
+    },
+    {
+      "id": "ci-polling-deny-monitor",
+      "tool": "Monitor",
+      "description": "Deny hand-rolled CI status queries (gh, glab, woodpecker-cli, curl/wget to pipeline APIs); CI is watched through skill pipes. ci-query matches parsed calls, so quoted text does not trigger. Must precede subshell-allow.",
+      "pipeline": [
+        { "stage": "ci-query" },
+        { "stage": "deny", "message": "Use skill pipes for CI: `skill pipes watch <repo> --pr N|--commit SHA` (inside Monitor, piped through grep -E --line-buffered 'failure|error|killed|pipeline:.*(success|failure)'), `skill pipes status|logs|pipelines`. If a watch times out or finds no pipeline yet, re-arm the same watch." }
+      ]
+    },
+    {
       "id": "kubectl-unfiltered",
       "tool": "Bash",
       "description": "Require filtered output for kubectl get/describe",
