@@ -363,5 +363,8 @@
       ]
     }
   ],
-  "post": []
+  "post": [],
+  "journal": {
+    "enabled": true
+  }
 }
