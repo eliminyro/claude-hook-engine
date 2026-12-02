@@ -173,3 +173,41 @@ func TestJournalDefaults(t *testing.T) {
 		t.Errorf("explicit: %+v", cfg.Journal)
 	}
 }
+
+func TestLoad_LocalFileReplacesTopLevelKeys(t *testing.T) {
+	path := writeTestConfig(t, `{"memory_mcp": {"url": "https://inline", "authority": "A"}, "pre": [{"id": "r1"}]}`)
+	local := config.LocalPath(path)
+	if err := os.WriteFile(local, []byte(`{"memory_mcp": {"url": "https://local"}, "self_update": {"repo": "o/r"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.MemoryMCP.URL != "https://local" || cfg.MemoryMCP.Authority != "" {
+		t.Errorf("local memory_mcp must replace the inline block whole; got %+v", cfg.MemoryMCP)
+	}
+	if cfg.SelfUpdate.Repo != "o/r" || len(cfg.Pre) != 1 {
+		t.Errorf("local-only key and rules must survive; got repo %q, %d pre rules", cfg.SelfUpdate.Repo, len(cfg.Pre))
+	}
+}
+
+func TestLoad_LocalFileWithRulesIsRejected(t *testing.T) {
+	for _, key := range []string{"pre", "post"} {
+		path := writeTestConfig(t, `{"pre": []}`)
+		if err := os.WriteFile(config.LocalPath(path), []byte(`{"`+key+`": []}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.Load(path); err == nil {
+			t.Errorf("a local file holding %q must be an error", key)
+		}
+	}
+}
+
+func TestLoad_InlineSettingsWorkWithoutLocalFile(t *testing.T) {
+	path := writeTestConfig(t, `{"self_update": {"repo": "o/r"}}`)
+	cfg, err := config.Load(path)
+	if err != nil || cfg.SelfUpdate.Repo != "o/r" {
+		t.Fatalf("inline settings without a local file: repo %q, err %v", cfg.SelfUpdate.Repo, err)
+	}
+}

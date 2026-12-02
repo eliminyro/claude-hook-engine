@@ -128,6 +128,54 @@
       ]
     },
     {
+      "id": "commit-subject-shape",
+      "tool": "Bash",
+      "description": "Commit subject must be [<issue> | ]<type>(<scope>): <lowercase description>; merge/revert/fixup subjects are exempt",
+      "pipeline": [
+        {
+          "stage": "invokes",
+          "args": [
+            "git commit"
+          ]
+        },
+        {
+          "stage": "message-matches",
+          "negate": true,
+          "args": [
+            "(?-i)^(\\d+ \\| )?(feat|fix|refactor|cleanup|simplify|chore|docs|test|breaking)(\\([a-z0-9_.-]+\\))?: [a-z]",
+            "(?-i)^(Merge |Revert |fixup! |squash! |amend! )"
+          ]
+        },
+        {
+          "stage": "deny",
+          "message": "Commit subject does not match the required shape, or the description is not lowercase: {commit_message}. Shape: `[<issue> | ]<type>(<scope>): <description>`, e.g. `376 | feat(doorman): swap the authorization model`. Types: feat|fix|refactor|cleanup|simplify|chore|docs|test|breaking."
+        }
+      ]
+    },
+    {
+      "id": "commit-subject-no-period",
+      "tool": "Bash",
+      "description": "Commit subject must not end with a period",
+      "pipeline": [
+        {
+          "stage": "invokes",
+          "args": [
+            "git commit"
+          ]
+        },
+        {
+          "stage": "message-matches",
+          "args": [
+            "^[^\\n]*\\.[ \\t]*(\\n|$)"
+          ]
+        },
+        {
+          "stage": "deny",
+          "message": "Commit subject must not end with a period: {commit_message}."
+        }
+      ]
+    },
+    {
       "id": "commit-message-length",
       "tool": "Bash",
       "description": "Cap the commit message at 500 chars",
@@ -137,6 +185,31 @@
         {
           "stage": "deny",
           "message": "Commit message exceeds 500 characters (subject + body). Trim it, and put test plans, blast radius and rationale in the PR description instead."
+        }
+      ]
+    },
+    {
+      "id": "commit-no-ai-attribution",
+      "tool": "Bash",
+      "description": "AI attribution trailers are never allowed in a commit message",
+      "pipeline": [
+        {
+          "stage": "invokes",
+          "args": [
+            "git commit"
+          ]
+        },
+        {
+          "stage": "message-matches",
+          "args": [
+            "co-authored-by",
+            "generated with .*claude",
+            "assistant footer"
+          ]
+        },
+        {
+          "stage": "deny",
+          "message": "AI attribution trailers are never allowed in commit messages or MR bodies. Remove the Co-Authored-By / 'Generated with Claude Code' line and commit content only."
         }
       ]
     },
