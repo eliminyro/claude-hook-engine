@@ -97,6 +97,106 @@ func TestInvokesRequiresArgs(t *testing.T) {
 	if _, err := stages.Build(config.StageConfig{Stage: "invokes"}); err == nil {
 		t.Fatal("expected an error when no command phrase is given")
 	}
+	if _, err := stages.Build(config.StageConfig{Stage: "invokes", Prefixes: []string{"mkfs."}}); err != nil {
+		t.Fatalf("prefixes alone must be enough: %v", err)
+	}
+}
+
+func TestInvokesSeesThroughWrappersAndNames(t *testing.T) {
+	hits := []string{
+		"reboot", "sudo reboot", "sudo -u root reboot", "sudo -n -- reboot", "doas reboot", "/sbin/reboot", `"reboot"`, `\reboot`, "=reboot",
+		"'/sbin/reboot'", "nohup reboot", "env FOO=1 reboot", "env -i reboot", "env -u X reboot", "env -S 'reboot now'",
+		"timeout 5 reboot", "timeout -s KILL 5 reboot", "timeout --signal=KILL 5 reboot", "nice -n 5 reboot", "nice -5 reboot",
+		"time -p reboot", "exec -a x reboot", "command reboot", "stdbuf -oL reboot", "stdbuf -o L reboot", "watch -n 5 reboot",
+		"watch 'reboot'", "x; sudo reboot", "echo $(reboot)", "$DIR/reboot", "sudo env X=1 timeout 3 nohup reboot",
+		"sh -c 'reboot'", `bash -lc "sudo reboot"`, "sh -o pipefail -c reboot", "eval reboot", `eval "echo x; reboot"`,
+		"xargs -n1 reboot", "echo | xargs -I{} sudo reboot", "sshpass -p x reboot", "sh -c \"sh -c 'reboot'\"",
+		"ls\rsudo reboot", "ls reboot", "ls\u0085timeout 5 reboot",
+		"sudo -Eu root reboot", "timeout -vs KILL 5 reboot", "exec -ca x reboot", "xargs -0n 1 reboot", "env -iu X reboot",
+		"nice -n5 reboot", "builtin reboot", "sudo --user root reboot", "sudo --user=root reboot", "sudo --chdir /tmp reboot",
+		"sudo --other-user x --close-from 5 reboot", "nice --adjustment 5 reboot", "nice --adjustment=5 reboot",
+		"xargs -l reboot cat", "xargs -e reboot cat", "xargs -i reboot", "xargs -l5 reboot", "xargs --max-lines reboot",
+		"sudo -h reboot", "sudo --host x reboot", "env -a x reboot", "env --argv0 x reboot",
+		"env -P /usr/bin reboot", "env -L x -U y reboot", "timeout --kill-after 5 10 reboot", "watch --interval 5 reboot",
+	}
+	for _, cmd := range hits {
+		if got := runInvokes(t, cmd, []string{"reboot"}, false); got != pipeline.Continue {
+			t.Errorf("%q: want Continue", cmd)
+		}
+	}
+	misses := []string{
+		"command -v reboot", "command -V reboot", "command -pv reboot", "echo reboot", `echo "sudo reboot"`, "rebooted", "reboot_x",
+		"sudo -u reboot ls", "timeout 5 echo reboot", "man reboot", "ssh nas reboot", "sh -c 'echo reboot'", "sh reboot.sh",
+		"sudo", "xargs", "$X reboot", "sudo --bogus x reboot", "nice --bogus reboot", "env --bogus reboot", "env -Z reboot",
+		"timeout -Z 5 reboot", "sudo $X", "eval echo reboot", "ls\recho reboot", "sh -c 'sh -c \"sh -c \\\"sh -c reboot\\\"\"'",
+	}
+	for _, cmd := range misses {
+		if got := runInvokes(t, cmd, []string{"reboot"}, false); got != pipeline.Skip {
+			t.Errorf("%q: want Skip", cmd)
+		}
+	}
+}
+
+func TestInvokesPrefixes(t *testing.T) {
+	run := func(cmd string) pipeline.StageResult {
+		s, err := stages.Build(config.StageConfig{Stage: "invokes", Prefixes: []string{"mkfs."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, _ := s.Run(newCtx(cmd))
+		return res
+	}
+	for _, cmd := range []string{"mkfs.ext4 /dev/x", "sudo /sbin/mkfs.xfs /dev/x", `"mkfs.ext4" x`, "true; mkfs.vfat x", "sh -c 'mkfs.ext4 x'"} {
+		if run(cmd) != pipeline.Continue {
+			t.Errorf("%q: want Continue", cmd)
+		}
+	}
+	for _, cmd := range []string{"mkfs /dev/x", "echo mkfs.ext4", "ssh nas 'mkfs.ext4 x'", "mkfsx.ext4 y"} {
+		if run(cmd) != pipeline.Skip {
+			t.Errorf("%q: want Skip", cmd)
+		}
+	}
+}
+
+func TestInvokesMkfsRuleShape(t *testing.T) {
+	s, err := stages.Build(config.StageConfig{Stage: "invokes", Args: []string{"mkfs"}, Prefixes: []string{"mkfs."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"mkfs -t ext4 /dev/x", "sudo -Eu root mkfs.ext4 /dev/x", "mkfs.xfs x"} {
+		if res, _ := s.Run(newCtx(cmd)); res != pipeline.Continue {
+			t.Errorf("%q: want Continue", cmd)
+		}
+	}
+	if res, _ := s.Run(newCtx("echo mkfs")); res != pipeline.Skip {
+		t.Error("echo mkfs must Skip")
+	}
+}
+
+func TestInvokesSkipsDockerAndKubectlGlobalOptions(t *testing.T) {
+	cases := []struct {
+		cmd     string
+		phrases []string
+		want    pipeline.StageResult
+	}{
+		{"docker --context nas cp a b", []string{"docker cp"}, pipeline.Continue},
+		{"docker -c nas cp a b", []string{"docker cp"}, pipeline.Continue},
+		{"docker --context=nas cp a b", []string{"docker cp"}, pipeline.Continue},
+		{"docker -H tcp://x:1 --tls cp a b", []string{"docker cp"}, pipeline.Continue},
+		{"podman --config /x cp a b", []string{"podman cp"}, pipeline.Continue},
+		{"/usr/bin/docker --context nas cp a b", []string{"docker cp"}, pipeline.Continue},
+		{"docker --context nas exec app cp a b", []string{"docker cp"}, pipeline.Skip},
+		{"docker --context cp ps", []string{"docker cp"}, pipeline.Skip},
+		{"kubectl --context x -n y delete pod a", []string{"kubectl delete"}, pipeline.Continue},
+		{"kubectl -v 5 --kubeconfig k delete pod a", []string{"kubectl delete"}, pipeline.Continue},
+		{"kubectl -n delete get pods", []string{"kubectl delete"}, pipeline.Skip},
+		{"kubectl get pods delete", []string{"kubectl delete"}, pipeline.Skip},
+	}
+	for _, c := range cases {
+		if got := runInvokes(t, c.cmd, c.phrases, false); got != c.want {
+			t.Errorf("%q: got %d, want %d", c.cmd, got, c.want)
+		}
+	}
 }
 
 func TestStripTokenTouchesOnlyTheMessage(t *testing.T) {

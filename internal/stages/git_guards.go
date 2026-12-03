@@ -79,8 +79,8 @@ func init() {
 	})
 
 	register("invokes", func(cfg config.StageConfig) (pipeline.Stage, error) {
-		if len(cfg.Args) == 0 {
-			return nil, fmt.Errorf("invokes: requires at least one command phrase in args")
+		if len(cfg.Args) == 0 && len(cfg.Prefixes) == 0 {
+			return nil, fmt.Errorf("invokes: requires at least one command phrase in args or prefix in prefixes")
 		}
 		phrases := make([][]string, 0, len(cfg.Args))
 		for _, a := range cfg.Args {
@@ -90,7 +90,7 @@ func init() {
 			}
 			phrases = append(phrases, words)
 		}
-		return &invokesStage{phrases: phrases, negate: cfg.Negate}, nil
+		return &invokesStage{phrases: phrases, prefixes: cfg.Prefixes, negate: cfg.Negate}, nil
 	})
 
 	register("strip-token", func(cfg config.StageConfig) (pipeline.Stage, error) {
@@ -586,18 +586,27 @@ func callRanges(cmd string, phrases [][]string) [][2]int {
 	return out
 }
 
-// invokesStage continues when the shell AST actually runs one of the given
-// command phrases. Text matching cannot tell `git commit` the command from the
-// same words inside a quoted string or a heredoc body; parsing can.
+// invokesStage continues when the AST runs a command phrase or a name with a prefix. It reads the
+// raw command: wrappers are stripped per call, names reduced to their base name, sh -c, eval,
+// xargs and sshpass payloads searched, and odd separators read as newlines too.
 type invokesStage struct {
-	phrases [][]string
-	negate  bool
+	phrases  [][]string
+	prefixes []string
+	negate   bool
 }
 
 func (s *invokesStage) Name() string             { return "invokes" }
 func (s *invokesStage) Type() pipeline.StageType { return pipeline.ClassifierType }
 func (s *invokesStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
-	matched := commandInvokes(ctx.Command(), s.phrases)
+	matched := false
+	for _, v := range parsedShell(ctx).variants() {
+		for _, c := range effectiveCalls(v, true) {
+			if s.matches(c) {
+				matched = true
+				break
+			}
+		}
+	}
 	if s.negate {
 		matched = !matched
 	}
@@ -605,6 +614,20 @@ func (s *invokesStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult,
 		return pipeline.Continue, nil
 	}
 	return pipeline.Skip, nil
+}
+
+func (s *invokesStage) matches(c effCall) bool {
+	for _, phrase := range s.phrases {
+		if _, _, ok := matchPhrase(c, phrase); ok {
+			return true
+		}
+	}
+	for _, p := range s.prefixes {
+		if strings.HasPrefix(c.name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // commandInvokes walks the parsed command for a call whose leading words match

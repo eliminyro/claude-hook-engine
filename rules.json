@@ -5,9 +5,9 @@
     {
       "id": "destructive-verbs-mkfs",
       "tool": "Bash",
-      "description": "Block mkfs (AST-aware, ignores quoted text), also through ssh",
+      "description": "Block mkfs and mkfs.* (AST-aware, ignores quoted text), through wrappers and sh -c",
       "pipeline": [
-        {"stage": "has-command", "args": ["mkfs."]},
+        {"stage": "invokes", "args": ["mkfs"], "prefixes": ["mkfs."]},
         {"stage": "deny", "message": "Blocked: destructive command"}
       ]
     },
@@ -681,10 +681,20 @@
       ]
     },
     {
+      "id": "unknown-wrapper-ask",
+      "tool": "Bash",
+      "description": "Ask when a wrapper (sudo, env, timeout, nice...) has an option the parser does not know, so the real command cannot be read",
+      "pipeline": [
+        {"stage": "unknown-wrapper"},
+        {"stage": "ask", "message": "Unrecognised wrapper option; cannot see the real command"}
+      ]
+    },
+    {
       "id": "homelab-docker-allow",
       "tool": "Bash",
       "description": "Allow one docker call against a homelab engine (flatbox, nas, ovh; a bare docker command uses the current context, flatbox): anchored, separator-free, optional 2>&1 and a pipe tail into filters. Chains fall through to the classifier. Denies and asks above win",
       "pipeline": [
+        {"stage": "has-template", "negate": true},
         {"stage": "command-regex", "patterns": ["^docker\\s+((--context|-c)(\\s+|=)(flatbox|nas|ovh)\\s+)?[a-z][a-z-]*(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^']*'|\\s+\\\"[^\\\"$`]*\\\")*(?:\\s+2>&1)?(?:\\s*\\|\\s*(?:(?:head|tail)(?:\\s+-[a-zA-Z0-9]+(?:\\s+[0-9]+)?)*|wc(?:\\s+-[a-zA-Z]+)*|column(?:\\s+-[a-zA-Z])*|cut(?:\\s+-[dfcb]\\s*(?:[0-9,-]+|'[^'$`\\\\]{1,2}'|\\\"[^\\\"$`\\\\]{1,2}\\\"))*|sort(?:\\s+-[a-np-zA-Z]{1,3})*|e?grep(?:\\s+(?:-[ivnclLhHoqsxwEFGPzaIUTZb]+|-[ABCm]\\s*[0-9]+|--(?:color(?:=[a-z]+)?|line-buffered|ignore-case|invert-match|count|extended-regexp|only-matching|no-messages)))*(?:(?:\\s+-e\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))+|\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))|jq(?:\\s+-[a-eg-kM-Zm-z]+)*\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[A-Za-z0-9_.\\[\\]]+)))*\\s*$"]},
         {"stage": "command-regex", "negate": true, "patterns": ["\\|\\s*jq\\s.*\\b(?:env|ENV|input_filename|import|include|getpath|debug|stderr|__loc__|__prog_args)\\b"]},
         {"stage": "command-regex", "negate": true, "patterns": ["\\s(login|logout)(\\s|$)", "\\s--(env-file|label-file|secret|build-context|ssh|config|tlscacert|tlscert|tlskey)(\\s|=|$)", "^docker\\s[^|]*\\s-H(\\s|=)", "(^|[/\\s])\\.\\.(/|\\s|$)", "^docker\\s+((--context|-c)(\\s+|=)\\S+\\s+)?context(\\s|$)", "^docker\\s+((--context|-c)(\\s+|=)\\S+\\s+)?((image|container)\\s+)?(load|import|save|export|cp)(\\s|$)"]},
@@ -698,6 +708,7 @@
       "tool": "Bash",
       "description": "Allow one read-only kubectl call (get, describe, logs, top, explain, api-resources, version, config get-contexts) when --context comes first: anchored and separator-free so a chained write cannot ride on it; secret value printing is denied above, --raw is excluded",
       "pipeline": [
+        {"stage": "has-template", "negate": true},
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*--context(\\s+|=)\\S+\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe|logs|top|explain|api-resources|version|config\\s+get-contexts)(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^'$`]*'|\\s+\\\"[^\\\"$`]*\\\")*(?:\\s+2>&1)?(?:\\s*\\|\\s*(?:(?:head|tail)(?:\\s+-[a-zA-Z0-9]+(?:\\s+[0-9]+)?)*|wc(?:\\s+-[a-zA-Z]+)*|column(?:\\s+-[a-zA-Z])*|cut(?:\\s+-[dfcb]\\s*(?:[0-9,-]+|'[^'$`\\\\]{1,2}'|\\\"[^\\\"$`\\\\]{1,2}\\\"))*|sort(?:\\s+-[a-np-zA-Z]{1,3})*|e?grep(?:\\s+(?:-[ivnclLhHoqsxwEFGPzaIUTZb]+|-[ABCm]\\s*[0-9]+|--(?:color(?:=[a-z]+)?|line-buffered|ignore-case|invert-match|count|extended-regexp|only-matching|no-messages)))*(?:(?:\\s+-e\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))+|\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))|jq(?:\\s+-[a-eg-kM-Zm-z]+)*\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[A-Za-z0-9_.\\[\\]]+)))*\\s*$"]},
         {"stage": "command-regex", "negate": true, "patterns": ["\\s--raw(\\s|=|$)", "\\s(-f|--follow|--watch|-w)(\\s|$)"]},
         {"stage": "command-regex", "negate": true, "patterns": ["\\|\\s*jq\\s.*\\b(?:env|ENV|input_filename|import|include|getpath|debug|stderr|__loc__|__prog_args)\\b"]},
@@ -723,6 +734,7 @@
       "tool": "Bash",
       "description": "Allow one kubectl delete against the non-prod GKE cluster (gke_a11s-dev_*). Namespace deletes and live clusters ask above",
       "pipeline": [
+        {"stage": "has-template", "negate": true},
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*--context(\\s+|=)gke_a11s-dev_\\S+\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*delete(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^'$`]*'|\\s+\\\"[^\\\"$`]*\\\")*\\s*$"]},
         {"stage": "command-regex", "negate": true, "patterns": ["^kubectl\\s[^|]*(?:\\s(--(kubeconfig|server|token|certificate-authority|client-certificate|client-key|username|password|as|as-group|as-uid|cluster|user|cache-dir|profile|profile-output|tls-server-name|insecure-skip-tls-verify)(\\s|=|$)|-s(\\s|=|\\S))|--context(\\s|=)(\\S*\\s)*.*\\s--context(\\s|=))"]},
         {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},

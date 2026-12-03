@@ -1,0 +1,307 @@
+package stages
+
+import (
+	"net/netip"
+	"path"
+	"regexp"
+	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
+)
+
+// sshTool lists a tool's short options: letters that take no value, and letters
+// that take one, attached (-p22) or as the next word.
+type sshTool struct{ noVal, val string }
+
+var sshTools = map[string]sshTool{
+	"ssh":   {"46AaCfGgKkMNnqsTtVvXxYy", "BbcDEeFIiJLlmOoPpQRSWw"},
+	"scp":   {"346ABCOpqRrsTv", "cDFiJloPSX"},
+	"sftp":  {"46AaCfNpqrv", "BbcDFiJloPRSsX"},
+	"rsync": {"0468vqcarRbulLkKHpEAXogDtNOJSnWxyPzhiImsFCV", "efBTM@"},
+}
+
+// rsyncValuedLong are the rsync long options that take a value; any other long
+// option is a flag.
+var rsyncValuedLong = set("--rsh", "--rsync-path", "--filter", "--exclude", "--exclude-from", "--include",
+	"--include-from", "--files-from", "--block-size", "--temp-dir", "--partial-dir", "--backup-dir", "--suffix",
+	"--compare-dest", "--copy-dest", "--link-dest", "--bwlimit", "--max-size", "--min-size", "--timeout",
+	"--contimeout", "--port", "--address", "--sockopts", "--out-format", "--log-file", "--log-file-format",
+	"--info", "--debug", "--chmod", "--chown", "--usermap", "--groupmap", "--max-delete", "--modify-window",
+	"--checksum-choice", "--compress-choice", "--compress-level", "--skip-compress", "--protocol", "--iconv",
+	"--read-batch", "--write-batch", "--only-write-batch", "--password-file", "--stop-after", "--stop-at",
+	"--outbuf", "--early-input", "--remote-option", "--max-alloc", "--copy-as", "--filter-from")
+
+type sshOpt struct {
+	flag  string // "-p", "--progress"
+	value string
+	has   bool
+	dyn   bool // the value is not static
+}
+
+// sshCall is one ssh, scp, sftp or rsync call split into options and operands.
+type sshCall struct {
+	tool      string
+	opts      []sshOpt
+	unknown   bool // an option the tables do not know
+	dynamic   bool // an option word or value that is not static
+	execRsh   bool // an rsync remote shell that is not a plain ssh call
+	dest      word // ssh destination
+	hasDest   bool
+	operands  []word // scp, sftp and rsync operands
+	remoteCmd []word // ssh remote command words, not inspected
+	nested    []*sshCall
+}
+
+func dynOption(w word) bool {
+	if w.lit || len(w.parts) == 0 {
+		return false
+	}
+	l, ok := w.parts[0].(*syntax.Lit)
+	return ok && strings.HasPrefix(l.Value, "-")
+}
+
+func parseSSHCall(c effCall) *sshCall {
+	sc := &sshCall{tool: c.name}
+	t := sshTools[c.name]
+	args := c.argv[1:]
+	if c.name == "rsync" {
+		for _, r := range c.rsh {
+			sc.addOpt(sshOpt{flag: "-e", value: r.val, has: true, dyn: !r.lit})
+		}
+	}
+	endOpts := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if dynOption(a) {
+			sc.dynamic, sc.unknown = true, true
+			continue
+		}
+		isOpt := !endOpts && a.lit && strings.HasPrefix(a.val, "-") && a.val != "-"
+		if !isOpt {
+			if c.name == "ssh" {
+				if !sc.hasDest {
+					sc.dest, sc.hasDest = a, true
+					continue
+				}
+				sc.remoteCmd = args[i:]
+				return sc
+			}
+			sc.operands = append(sc.operands, a)
+			continue
+		}
+		v := a.val
+		if v == "--" {
+			endOpts = true
+			continue
+		}
+		if strings.HasPrefix(v, "--") {
+			if c.name != "rsync" {
+				sc.unknown = true
+				continue
+			}
+			name, val, hasVal := strings.Cut(v, "=")
+			o := sshOpt{flag: name, value: val, has: hasVal}
+			if !hasVal && rsyncValuedLong[name] {
+				i++
+				o.has = true
+				if i >= len(args) {
+					sc.unknown = true
+				} else if args[i].lit {
+					o.value = args[i].val
+				} else {
+					o.dyn = true
+				}
+			}
+			sc.addOpt(o)
+			continue
+		}
+		for j := 1; j < len(v); j++ {
+			ch := v[j]
+			if strings.IndexByte(t.noVal, ch) >= 0 {
+				sc.addOpt(sshOpt{flag: "-" + string(ch)})
+				continue
+			}
+			if strings.IndexByte(t.val, ch) < 0 {
+				sc.unknown = true
+				break
+			}
+			o := sshOpt{flag: "-" + string(ch), value: v[j+1:], has: true}
+			if o.value == "" {
+				i++
+				switch {
+				case i >= len(args):
+					sc.unknown = true
+				case args[i].lit:
+					o.value = args[i].val
+				default:
+					o.dyn = true
+				}
+			}
+			sc.addOpt(o)
+			break
+		}
+	}
+	return sc
+}
+
+// addOpt records an option and parses an rsync remote shell as an ssh call.
+func (sc *sshCall) addOpt(o sshOpt) {
+	sc.opts = append(sc.opts, o)
+	if sc.tool != "rsync" || (o.flag != "-e" && o.flag != "--rsh") {
+		return
+	}
+	if o.dyn {
+		sc.dynamic = true
+		return
+	}
+	p := parseShell(o.value)
+	if p.err != nil || !plainSSHCall(p) {
+		sc.execRsh = true
+		return
+	}
+	for _, c := range effectiveCalls(p, true) {
+		if c.name == "ssh" {
+			sc.nested = append(sc.nested, parseSSHCall(c))
+		}
+	}
+}
+
+// plainSSHCall reports one simple call whose command word is exactly ssh.
+func plainSSHCall(p *shellParse) bool {
+	if p.file == nil || len(p.file.Stmts) != 1 {
+		return false
+	}
+	st := p.file.Stmts[0]
+	c, ok := simpleCall(st)
+	return ok && len(st.Redirs) == 0 && len(c.Assigns) == 0 && newWord(c.Args[0]).val == "ssh"
+}
+
+type hostRef struct {
+	user, host string
+}
+
+var urlSchemes = []string{"ssh://", "scp://", "sftp://", "rsync://"}
+
+// authorityHost splits [user@]host[:port] or [user@][v6][:port].
+func authorityHost(auth string, stripPort bool) hostRef {
+	var r hostRef
+	if i := strings.LastIndexByte(auth, '@'); i >= 0 {
+		r.user, auth = auth[:i], auth[i+1:]
+	}
+	switch {
+	case strings.HasPrefix(auth, "["):
+		if j := strings.IndexByte(auth, ']'); j > 0 {
+			auth = auth[1:j]
+		}
+	case stripPort && strings.Count(auth, ":") == 1:
+		auth = auth[:strings.IndexByte(auth, ':')]
+	}
+	r.host = auth
+	return r
+}
+
+func urlHost(v string) (hostRef, bool) {
+	for _, s := range urlSchemes {
+		if rest, ok := strings.CutPrefix(v, s); ok {
+			auth, _, _ := strings.Cut(rest, "/")
+			return authorityHost(auth, true), true
+		}
+	}
+	return hostRef{}, false
+}
+
+// remoteOperand reports host:path forms: a colon before the first slash.
+func remoteOperand(v string) (hostRef, bool) {
+	if r, ok := urlHost(v); ok {
+		return r, true
+	}
+	colon := strings.IndexByte(v, ':')
+	slash := strings.IndexByte(v, '/')
+	if colon < 0 || (slash >= 0 && slash < colon) {
+		return hostRef{}, false
+	}
+	if open := strings.IndexByte(v, '['); open >= 0 && open < colon {
+		if end := strings.IndexByte(v, ']'); end > open {
+			r := hostRef{host: v[open+1 : end]}
+			r.user = strings.TrimSuffix(v[:open], "@")
+			return r, true
+		}
+	}
+	return authorityHost(v[:colon], false), true
+}
+
+func destHost(v string) hostRef {
+	if r, ok := urlHost(v); ok {
+		return r
+	}
+	r := authorityHost(v, false)
+	return r
+}
+
+// hostRefs are the hosts the call talks to. unknown is set when one cannot be read.
+func (sc *sshCall) hostRefs() (refs []hostRef, unknown bool) {
+	if sc.tool == "ssh" {
+		if !sc.hasDest {
+			return nil, false
+		}
+		if !sc.dest.ok {
+			return nil, true
+		}
+		r := destHost(sc.dest.val)
+		for _, o := range sc.opts {
+			if o.flag == "-l" && o.has && r.user == "" {
+				r.user = o.value
+			}
+		}
+		return []hostRef{r}, false
+	}
+	for _, w := range sc.operands {
+		if !w.lit {
+			unknown = true
+			continue
+		}
+		if r, ok := remoteOperand(w.val); ok {
+			refs = append(refs, r)
+		}
+	}
+	return refs, unknown
+}
+
+var (
+	numericHostRe = regexp.MustCompile(`^(0[xX][0-9a-fA-F]+|[0-9]+)(\.(0[xX][0-9a-fA-F]+|[0-9]+))*$`)
+)
+
+func loopbackHost(host string) bool {
+	h := strings.TrimSuffix(strings.SplitN(host, "%", 2)[0], ".")
+	if a, err := netip.ParseAddr(h); err == nil {
+		a = a.Unmap()
+		return a.IsLoopback() || a.IsUnspecified()
+	}
+	return numericHostRe.MatchString(h)
+}
+
+func selfHost(host string, patterns []string, loopback bool) bool {
+	h := strings.ToLower(host)
+	for _, p := range patterns {
+		if ok, _ := path.Match(strings.ToLower(p), h); ok {
+			return true
+		}
+	}
+	return loopback && loopbackHost(host)
+}
+
+// splitOption splits the value of -o into a lower-case key and its value, the
+// way OpenSSH does: blanks, newlines and = separate them, quotes in the key are
+// dropped. ok is false when the key stays ambiguous.
+func splitOption(value string) (key, val string, ok bool) {
+	v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(value), "="))
+	i := strings.IndexAny(v, "= \t\r\n")
+	if i < 0 {
+		i = len(v)
+	}
+	key = strings.NewReplacer(`"`, "", `'`, "").Replace(v[:i])
+	if i < len(v) {
+		val = strings.TrimSpace(strings.TrimLeft(v[i:], "= \t\r\n"))
+	}
+	return strings.ToLower(key), val, key != "" && !strings.ContainsAny(key, `\`+"`$")
+}
