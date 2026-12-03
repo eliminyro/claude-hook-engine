@@ -157,7 +157,8 @@ type effCall struct {
 	argv     []word
 	assigned []string // variable names assigned for this call
 	chdir    bool     // a wrapper (env -C, sudo -D) changes the directory first
-	rsh      []word   // values assigned to RSYNC_RSH for this call
+	rsh      []word   // values assigned to RSYNC_RSH, GIT_SSH_COMMAND or GIT_SSH for this call
+	rshVars  []string // the variable name of each rsh value
 	node     *syntax.CallExpr
 }
 
@@ -197,9 +198,11 @@ func assignNames(as []*syntax.Assign) []string {
 func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bool, depth int, out *[]effCall) {
 	chdir := false
 	var rsh []word
+	var rshVars []string
 	if node != nil {
 		for _, a := range node.Assigns {
-			if a.Name != nil && a.Name.Value == "RSYNC_RSH" {
+			if a.Name != nil && isRshVar(a.Name.Value) {
+				rshVars = append(rshVars, a.Name.Value)
 				if a.Value == nil {
 					rsh = append(rsh, synthetic(""))
 				} else {
@@ -214,6 +217,7 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 			if w := fn(argv[1:]); w.ok && (!w.hasPayload || nested) {
 				chdir = chdir || w.chdir
 				rsh = append(rsh, w.rsh...)
+				rshVars = append(rshVars, w.rshVars...)
 				assigned = append(append([]string(nil), assigned...), w.assigned...)
 				if w.hasPayload && depth < maxNest {
 					reparse(w.payload, depth, out)
@@ -225,7 +229,7 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 				continue
 			}
 		}
-		*out = append(*out, effCall{name: name, argv: argv, assigned: assigned, chdir: chdir, rsh: rsh, node: node})
+		*out = append(*out, effCall{name: name, argv: argv, assigned: assigned, chdir: chdir, rsh: rsh, rshVars: rshVars, node: node})
 		if !nested || depth >= maxNest {
 			return
 		}
@@ -269,6 +273,7 @@ type wrapped struct {
 	assigned   []string
 	chdir      bool
 	rsh        []word
+	rshVars    []string
 	ok         bool // false: not a wrapper form (command -v), the call stays as it is
 }
 
@@ -381,9 +386,15 @@ func withAssigns(args []word) wrapped {
 }
 
 func (w *wrapped) noteRsh(name string, a word) {
-	if name == "RSYNC_RSH" {
-		w.rsh = append(w.rsh, synthetic(a.val[len("RSYNC_RSH="):]))
+	if isRshVar(name) {
+		w.rsh = append(w.rsh, synthetic(a.val[len(name)+1:]))
+		w.rshVars = append(w.rshVars, name)
 	}
+}
+
+// isRshVar names the variables that choose the ssh program of rsync or git.
+func isRshVar(name string) bool {
+	return name == "RSYNC_RSH" || name == "GIT_SSH_COMMAND" || name == "GIT_SSH"
 }
 
 func assignName(w word) (string, bool) {

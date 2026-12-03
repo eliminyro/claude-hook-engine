@@ -150,12 +150,18 @@ func (s *sshTargetStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResul
 	}
 	matched := false
 	for _, c := range calls {
-		if _, ok := sshTools[c.name]; !ok {
+		var sc *sshCall
+		switch _, isSSH := sshTools[c.name]; {
+		case isSSH:
+			sc = parseSSHCall(c)
+			// A variable set elsewhere (export, declare, earlier statement) can change every rsync.
+			sc.execRsh = sc.execRsh || (sc.tool == "rsync" && unreadVar(p.src, c, "RSYNC_RSH"))
+		case c.name == "git":
+			sc = parseGitSSH(c)
+			sc.execRsh = sc.execRsh || unreadVar(p.src, c, "GIT_SSH") || unreadVar(p.src, c, "GIT_SSH_COMMAND")
+		default:
 			continue
 		}
-		sc := parseSSHCall(c)
-		// RSYNC_RSH set in any statement (export, declare, assignment) can change every rsync.
-		sc.execRsh = sc.execRsh || (sc.tool == "rsync" && strings.Contains(p.src, "RSYNC_RSH"))
 		if s.matches(s.facts(sc), sc, mc, c) {
 			matched = true
 			break
@@ -165,6 +171,22 @@ func (s *sshTargetStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResul
 		return pipeline.Continue, nil
 	}
 	return pipeline.Skip, nil
+}
+
+// unreadVar reports that the command text names a variable more often than
+// the call's own parsed assignments account for.
+func unreadVar(src string, c effCall, name string) bool {
+	n := strings.Count(src, name)
+	if name == "GIT_SSH" {
+		n -= strings.Count(src, "GIT_SSH_COMMAND")
+	}
+	read := 0
+	for _, v := range c.rshVars {
+		if v == name {
+			read++
+		}
+	}
+	return n > read
 }
 
 type sshFacts struct{ self, redirect, exec, config, dynamic bool }

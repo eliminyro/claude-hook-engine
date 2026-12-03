@@ -26,8 +26,9 @@ func TestSSHTargetFacts(t *testing.T) {
 		"self-host": {
 			hits: []string{"ssh home-mac ls", "ssh user@HOME-MAC.local ls", "ssh 127.0.0.1 x", "ssh 2130706433 x", "ssh 0.0.0.0 x",
 				"ssh ::1 x", "ssh '[::1]' x", "ssh ::ffff:127.0.0.1 x", "ssh ssh://localhost:22 x", "scp a localhost:/b",
-				"rsync -a a eliminyros-macbook-pro:/x", `ssh "$(hostname)" ls`, "ssh $H ls", "scp a $H:/b", "sudo ssh home-mac ls", "sh -c 'ssh home-mac ls'"},
-			misses: []string{"ssh nas ls", "ssh 10.0.0.5 x", "scp a nas:/b", "ssh nas 'ssh home-mac ls'", "rsync -a a ./b"},
+				"rsync -a a eliminyros-macbook-pro:/x", `ssh "$(hostname)" ls`, "ssh $H ls", "scp a $H:/b", "sudo ssh home-mac ls", "sh -c 'ssh home-mac ls'",
+				"sftp localhost", "sftp user@home-mac", "sftp -P 22 localhost"},
+			misses: []string{"sftp nas", "sftp nas:/x", "ssh nas ls", "ssh 10.0.0.5 x", "scp a nas:/b", "ssh nas 'ssh home-mac ls'", "rsync -a a ./b"},
 		},
 		"redirect-option": {
 			hits: []string{"ssh -J jump nas", "ssh -4J jump nas", "ssh -oProxyJump=j nas", "ssh nas -o hostname=x",
@@ -42,8 +43,13 @@ func TestSSHTargetFacts(t *testing.T) {
 				"RSYNC_RSH=/tmp/evil rsync a nas:/b", "export RSYNC_RSH=/tmp/evil; rsync a nas:/b", "declare -x RSYNC_RSH=/tmp/evil; rsync a nas:/b",
 				"RSYNC_RSH=x; export RSYNC_RSH; rsync a nas:/b", "RSYNC_RSH=x; rsync a nas:/b", "env RSYNC_RSH=evil rsync a nas:/b",
 				"env RSYNC_RSH='ssh -o ProxyCommand=x' rsync a nas:/b", "ssh -o 'ProxyCommand\nx' nas", `ssh -o "'ProxyCommand'=x" nas`,
-				`ssh -o 'Proxy\Command=x' nas`, "rsync -e 'ssh -o ProxyCommand=x' a nas:/b", "rsync --rsh='ssh -o PermitLocalCommand=yes' a nas:/b"},
-			misses: []string{"ssh -o BatchMode=yes nas", "ssh nas 'grep ProxyCommand /etc/ssh/ssh_config'", "ssh -S /tmp/sock nas",
+				`ssh -o 'Proxy\Command=x' nas`, "rsync -e 'ssh -o ProxyCommand=x' a nas:/b", "rsync --rsh='ssh -o PermitLocalCommand=yes' a nas:/b",
+				"GIT_SSH_COMMAND='ssh -o ProxyCommand=x' git fetch", "env GIT_SSH_COMMAND='ssh -o ProxyCommand=x' git fetch",
+				"GIT_SSH=/tmp/evil git fetch", "export GIT_SSH=/tmp/x; RSYNC_RSH=ssh git fetch", "export GIT_SSH_COMMAND=/tmp/evil; git fetch", "GIT_SSH_COMMAND=x; git pull",
+				"git -c core.sshCommand='ssh -o ProxyCommand=x' fetch", "git -c core.sshcommand=/tmp/evil fetch",
+				"git -ccore.sshCommand='ssh -o LocalCommand=x' fetch"},
+			misses: []string{"GIT_SSH_COMMAND='ssh -i /tmp/k' git fetch", "git -c core.sshCommand='ssh -i /tmp/k' fetch",
+				"git -c user.name=x commit", "git fetch", "ssh -o BatchMode=yes nas", "ssh nas 'grep ProxyCommand /etc/ssh/ssh_config'", "ssh -S /tmp/sock nas",
 				"rsync -e ssh a nas:/b", "rsync -e 'ssh -p 22' a nas:/b", "ssh -o BatchMode=yes nas"},
 		},
 		"config-file": {
