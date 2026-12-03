@@ -13,7 +13,7 @@ func TestRegistryKnownStages(t *testing.T) {
 		"has-pipe", "has-subshell", "has-template",
 		"command-contains", "line-count",
 		"allow", "deny", "ask", "redirect", "redirect-if",
-		"rewrite-exec", "all-parts-allowed",
+		"rewrite-exec",
 		"head-tail", "truncate-smart", "summarize-json",
 		"summarize-table", "extract-error", "rm-scope", "rm-scope-safe", "parses", "unknown-wrapper",
 	}

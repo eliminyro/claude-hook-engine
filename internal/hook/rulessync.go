@@ -90,6 +90,9 @@ func CheckRules(path string) error {
 	if cfg.UnsupportedVersion {
 		return fmt.Errorf("rules config version %d is newer than this binary supports", cfg.Version)
 	}
+	if err := validateScopes(cfg.Pre); err != nil {
+		return err
+	}
 	for _, set := range []struct {
 		kind  string
 		rules []config.Rule

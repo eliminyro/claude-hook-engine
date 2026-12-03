@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 
 	"github.com/eliminyro/claude-hook-engine/internal/config"
 	"github.com/eliminyro/claude-hook-engine/internal/pipeline"
@@ -61,9 +62,12 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 		Result:    &pipeline.HookResult{},
 	}
 
-	matched := pipeline.RunPipeline(ctx, compiledRules, normalizer)
+	final := decide(ctx, compiledRules, normalizer, inp.CWD)
+	ctx.Result.PermissionDecision = final.decision
+	ctx.Result.SystemMessage = final.message
+	ctx.Result.AdditionalContext = final.context
 	// A rewrite is emitted even when no rule decides: a strip rule ends without one.
-	decided := matched && (ctx.Result.PermissionDecision != "" || ctx.Result.AdditionalContext != "")
+	decided := final.decision != "" || final.context != ""
 	if !decided && ctx.Result.UpdatedInput == nil {
 		return "", nil
 	}
@@ -105,7 +109,63 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 	return string(b), nil
 }
 
+// decide runs the whole-command pass, then the call-scope rules on each unit of a
+// Bash command, and combines them.
+func decide(ctx *pipeline.PipelineContext, rules []pipeline.RuleExec, normalizer pipeline.Stage, cwd string) outcome {
+	out := decideCalls(ctx, rules, normalizer, cwd)
+	if out.decision == "deny" {
+		ctx.Result.UpdatedInput = nil // a denied command is never run, so no rewrite goes out
+	}
+	return out
+}
+
+func decideCalls(ctx *pipeline.PipelineContext, rules []pipeline.RuleExec, normalizer pipeline.Stage, cwd string) outcome {
+	id, matched := pipeline.Run(ctx, rules, normalizer, false)
+	w := wholeOutcome{matched: matched}
+	if matched {
+		w.outcome = outcome{decision: ctx.Result.PermissionDecision, message: ctx.Result.SystemMessage,
+			context: ctx.Result.AdditionalContext, ruleID: id}
+		w.template, _ = ctx.Bag[stages.TemplateRewriteKey].(bool)
+	}
+	cmd, _ := ctx.ToolInput["command"].(string)
+	if ctx.ToolName != "Bash" || cmd == "" || w.decision == "deny" || !slices.ContainsFunc(rules, func(r pipeline.RuleExec) bool { return r.Call }) {
+		return combine(w, stages.UnitSplit{}, nil)
+	}
+	split := stages.SplitUnits(cmd, cwd)
+	units := split.Units
+	if split.Whole {
+		units = []stages.Unit{{Text: cmd, Cwd: cwd}}
+	}
+	outs := make([]unitOutcome, len(units))
+	for i, u := range units {
+		outs[i] = runUnit(ctx, rules, normalizer, u)
+	}
+	return combine(w, split, outs)
+}
+
+// runUnit judges one unit with the call-scope rules, in a context of its own.
+func runUnit(parent *pipeline.PipelineContext, rules []pipeline.RuleExec, normalizer pipeline.Stage, u stages.Unit) unitOutcome {
+	input := maps.Clone(parent.ToolInput)
+	input["command"] = u.Text
+	uctx := &pipeline.PipelineContext{
+		Event: "pre", ToolName: parent.ToolName, ToolInput: input,
+		Bag:      map[string]any{"cwd": u.Cwd, pipeline.BlankCommandKey: stages.Normalize(stages.BlankHeredocs(u.Text))},
+		Defaults: parent.Defaults, Detection: parent.Detection, Exec: parent.Exec,
+		Result: &pipeline.HookResult{},
+	}
+	id, matched := pipeline.Run(uctx, rules, normalizer, true)
+	out := unitOutcome{unit: u, template: stages.HasTemplate(u.Text), consumer: stages.TemplateConsumer(u.Text)}
+	if matched {
+		out.outcome = outcome{decision: uctx.Result.PermissionDecision, message: uctx.Result.SystemMessage,
+			context: uctx.Result.AdditionalContext, ruleID: id}
+	}
+	return out
+}
+
 func compileRules(cfg *config.Config) ([]pipeline.RuleExec, error) {
+	if err := validateScopes(cfg.Pre); err != nil {
+		return nil, err
+	}
 	compiled := make([]pipeline.RuleExec, 0, len(cfg.Pre))
 	for _, rule := range cfg.Pre {
 		stageList, err := stages.BuildPipeline(rule.Pipeline)
@@ -118,10 +178,12 @@ func compileRules(cfg *config.Config) ([]pipeline.RuleExec, error) {
 			cat = &resolved
 		}
 		compiled = append(compiled, pipeline.RuleExec{
-			ID:       rule.ID,
-			Tool:     rule.Tool,
-			Stages:   stageList,
-			Category: cat,
+			ID:           rule.ID,
+			Tool:         rule.Tool,
+			Stages:       stageList,
+			Category:     cat,
+			Call:         rule.Per == config.PerCall,
+			BlankHeredoc: rule.Per == config.PerCall && !hasStage(rule.Pipeline, "has-template"),
 		})
 	}
 	return compiled, nil

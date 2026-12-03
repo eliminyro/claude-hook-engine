@@ -119,7 +119,7 @@ func TestIntegrationPreCompoundDenied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// all-parts-allowed should Skip (not all parts match), so no match → passthrough
+	// an unknown command gets no allow, so the compound passes through
 	if output != "" {
 		t.Errorf("expected passthrough for compound with unknown command, got: %s", output)
 	}

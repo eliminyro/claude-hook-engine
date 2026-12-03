@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -200,6 +201,26 @@ func TestLoad_LocalFileWithRulesIsRejected(t *testing.T) {
 		}
 		if _, err := config.Load(path); err == nil {
 			t.Errorf("a local file holding %q must be an error", key)
+		}
+	}
+}
+
+func TestLoad_RulePer(t *testing.T) {
+	rule := func(version int, per string) string {
+		return fmt.Sprintf(`{"version": %d, "pre": [{"id": "r", "tool": "Bash", "per": %q, "pipeline": []}]}`, version, per)
+	}
+	for _, c := range []struct {
+		version int
+		per     string
+		ok      bool
+	}{
+		{3, "call", true}, {3, "command", true}, {1, "command", true}, {1, "", true},
+		{2, "call", false}, // an older binary would run it as a whole-command rule
+		{3, "unit", false}, {3, "Call", false},
+	} {
+		_, err := config.Load(writeTestConfig(t, rule(c.version, c.per)))
+		if (err == nil) != c.ok {
+			t.Errorf("version %d per %q: err %v, want ok=%v", c.version, c.per, err, c.ok)
 		}
 	}
 }

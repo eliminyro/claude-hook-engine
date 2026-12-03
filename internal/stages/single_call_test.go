@@ -26,6 +26,7 @@ func runSingle(t *testing.T, extra map[string]any, cmd, cwd string) (*mainCall, 
 var singleCallAccepted = []string{
 	"docker ps",
 	"docker ps 2>&1",
+	"docker ps 2>/dev/null", "docker ps >/dev/null", "docker ps &>/dev/null", "docker ps 2>&1 >/dev/null",
 	"docker ps 2>&1 | tail -20",
 	"kubectl get pods | sort -r | head",
 	"kubectl get pods | head -n 5",
@@ -57,7 +58,8 @@ func TestSingleCallRejects(t *testing.T) {
 	rejected := []string{
 		"docker ps; ls", "docker ps\nls", "docker ps && ls", "docker ps || ls", "cd x; docker ps",
 		"docker ps &", "! docker ps", "coproc docker ps", "(docker ps)", "{ docker ps; }", "if true; then docker ps; fi",
-		"docker ps > f", "docker ps 2>/dev/null", "docker ps 2>&1 2>&1", "docker ps <<EOF\nx\nEOF", "docker ps <<< x",
+		"docker ps > f", "docker ps 2>&1 2>&1", "docker ps 2>/dev/null >f", "docker ps >>/dev/null", "docker ps 3>/dev/null",
+		"docker ps </dev/null", "docker ps 2>/dev/null$X", "docker ps | head >/dev/null", "docker ps <<EOF\nx\nEOF", "docker ps <<< x",
 		"docker ps $(id)", "docker ps `id`", "docker $X ps", "docker ps \"$X\"", "docker ps $((1+1))", "docker ps <(x)",
 		"docker ps $'a'", "FOO=1 docker ps", "docker ps\rls", "docker ps ls",
 		"d*ker ps", "=docker ps", "docker ps ~root", "cd $X && docker ps", "cd -P /a && docker ps", "cd /a b && docker ps",

@@ -72,12 +72,12 @@ var (
 // commandQueriesCI reports whether any call in src, however nested, reads CI status.
 // A script that will not parse matches nothing.
 func commandQueriesCI(src string, depth int) bool {
-	f, err := syntax.NewParser().Parse(strings.NewReader(src), "")
-	if err != nil {
+	p := parseShell(src)
+	if p.err != nil {
 		return false
 	}
 	found := false
-	syntax.Walk(f, func(n syntax.Node) bool {
+	syntax.Walk(p.file, func(n syntax.Node) bool {
 		if c, ok := n.(*syntax.CallExpr); ok && !found {
 			args := make([]string, len(c.Args))
 			for i, w := range c.Args {

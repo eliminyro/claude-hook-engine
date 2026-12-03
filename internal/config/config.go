@@ -14,7 +14,7 @@ import (
 	"github.com/eliminyro/claude-hook-engine/internal/pipeline"
 )
 
-const maxSupportedVersion = 2
+const maxSupportedVersion = 3
 
 type Config struct {
 	Version            int                                `json:"version" yaml:"version"`
@@ -145,11 +145,38 @@ type ProviderConfig struct {
 }
 
 type Rule struct {
-	ID          string        `json:"id" yaml:"id"`
-	Tool        string        `json:"tool" yaml:"tool"`
-	Category    string        `json:"category,omitempty" yaml:"category,omitempty"`
-	Description string        `json:"description" yaml:"description"`
-	Pipeline    []StageConfig `json:"pipeline" yaml:"pipeline"`
+	ID          string `json:"id" yaml:"id"`
+	Tool        string `json:"tool" yaml:"tool"`
+	Category    string `json:"category,omitempty" yaml:"category,omitempty"`
+	Description string `json:"description" yaml:"description"`
+	// Per is "command" (default): the rule judges the whole command. "call": it judges each call of a Bash command.
+	Per      string        `json:"per,omitempty" yaml:"per,omitempty"`
+	Pipeline []StageConfig `json:"pipeline" yaml:"pipeline"`
+}
+
+const (
+	PerCommand = "command"
+	PerCall    = "call"
+)
+
+// callScopeVersion is the first rules version that may hold per: call rules.
+const callScopeVersion = 3
+
+func validatePer(cfg *Config) error {
+	for _, set := range [][]Rule{cfg.Pre, cfg.Post} {
+		for _, r := range set {
+			switch r.Per {
+			case "", PerCommand:
+			case PerCall:
+				if cfg.Version < callScopeVersion {
+					return fmt.Errorf("rule %q: per: call needs rules version %d", r.ID, callScopeVersion)
+				}
+			default:
+				return fmt.Errorf("rule %q: per must be %q or %q, got %q", r.ID, PerCommand, PerCall, r.Per)
+			}
+		}
+	}
+	return nil
 }
 
 type StageConfig struct {
@@ -229,6 +256,9 @@ func Load(path string) (*Config, error) {
 		return &cfg, nil
 	}
 
+	if err := validatePer(&cfg); err != nil {
+		return nil, fmt.Errorf("rules config: %w", err)
+	}
 	if err := expandSets(&cfg); err != nil {
 		return nil, fmt.Errorf("rules config: %w", err)
 	}
