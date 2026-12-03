@@ -1,6 +1,30 @@
 {
   "version": 1,
   "defaults": {},
+  "sets": {
+    "homelab_hosts": ["nas", "ovh", "flatbox", "stick", "opn", "claude-dev"],
+    "self_hosts": ["home-mac", "home-mac.*", "localhost", "eliminyros-macbook-pro", "eliminyros-macbook-pro.*", "mac.mac.eliminyro.me"],
+    "zone_work": ["/Users/eliminyro/mystuff", "~/mystuff", "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"],
+    "zone_work_downloads": ["@zone_work", "/Users/eliminyro/Downloads", "~/Downloads", "$TMPDIR"],
+    "read_filters": ["head", "tail", "wc", "column", "cut", "sort", "grep", "egrep", "jq"],
+    "kubectl_connection_flags": ["--kubeconfig", "--server", "-s", "--token", "--certificate-authority", "--client-certificate", "--client-key", "--username", "--password", "--as", "--as-group", "--as-uid", "--cluster", "--user", "--cache-dir", "--profile", "--profile-output", "--tls-server-name", "--insecure-skip-tls-verify"]
+  },
+  "filters": {
+    "head":   {"bundle": "a-zA-Z0-9", "int_after_flag": true},
+    "tail":   {"bundle": "a-zA-Z0-9", "int_after_flag": true},
+    "wc":     {"bundle": "a-zA-Z"},
+    "column": {"bundle": "a-zA-Z"},
+    "cut":    {"value_flags": {"-d": "char", "-f": "list", "-c": "list", "-b": "list"}},
+    "sort":   {"bundle": "a-np-zA-Z"},
+    "grep":   {"bundle": "ivnclLhHoqsxwEFGPzaIUTZb",
+               "value_flags": {"-A": "int", "-B": "int", "-C": "int", "-m": "int", "-e": "text"},
+               "long": ["--line-buffered", "--ignore-case", "--invert-match", "--count", "--extended-regexp", "--only-matching", "--no-messages", "--color"],
+               "long_values": {"--color": "lower"},
+               "operands": 1, "operands_unless": "-e"},
+    "egrep":  {"same_as": "grep"},
+    "jq":     {"bundle": "a-eg-kM-Zm-z", "operands": 1,
+               "deny_words": ["env", "ENV", "input_filename", "import", "include", "getpath", "debug", "stderr", "__loc__", "__prog_args"]}
+  },
   "pre": [
     {
       "id": "destructive-verbs-mkfs",
@@ -508,6 +532,16 @@
       ]
     },
     {
+      "id": "unparsable-ask",
+      "tool": "Bash",
+      "description": "Ask when the command is not valid shell but names ssh, docker, kubectl, git or another tool the parser-based rules check, so its arguments cannot be read",
+      "pipeline": [
+        {"stage": "parses", "negate": true},
+        {"stage": "command-regex", "patterns": ["\\b(ssh|scp|sftp|rsync|sshpass|docker|podman|nerdctl|kubectl|git|sort|tree|yq)\\b"]},
+        {"stage": "ask", "message": "This command does not parse as shell, so its ssh, docker, kubectl or path arguments cannot be checked."}
+      ]
+    },
+    {
       "id": "control-plane-write-ask-write",
       "tool": "Write",
       "description": "Write on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
@@ -558,7 +592,7 @@
       "tool": "Bash",
       "description": "Operations that cannot be undone ask, also inside ssh and docker exec quotes: zfs/zpool destroy, wipefs, mkfs, sgdisk --zap*, dd of=/dev/, drop database, docker volume rm, vault kv metadata delete|destroy (kv put|patch|delete|undelete stay allowed), kubectl delete namespace, terraform destroy|apply, DNS deletes, repo/release/tag deletion",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["\\bz(fs|pool)\\s+destroy\\b", "\\bwipefs\\b", "\\bmkfs(\\.[a-z0-9]+)?\\b", "\\bsgdisk\\s[^;&|]*--zap", "\\bdd\\s[^;&|]*\\bof=/dev/", "(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+table)\\b", "docker[^;&|]*\\s(volume\\s+(rm|prune)|system\\s+prune[^;&|]*--volumes)", "vault\\s+kv\\s+(metadata\\s+delete|destroy)\\b", "kubectl\\s[^;&|]*\\sdelete\\s+(-\\S+\\s+)*([a-z.]+,)*(ns|namespaces?|crds?|customresourcedefinitions?|nodes?|pvs?|persistentvolumes?)(\\.[a-z0-9.]+)?(,[a-z.]*)*(\\s|/|$)", "kubectl\\s[^;&|]*\\sdelete\\b[^;&|]*\\s(-f|-k|--filename|--kustomize)(\\s|=|[^\\s-])", "\\b(terraform|tofu)\\s+(destroy|apply)\\b", "skill\\s+cf-dns\\s+delete", "gh\\s+(repo\\s+(delete|archive)|release\\s+delete|api\\s[^;&|]*-X\\s*DELETE)", "git\\s+push\\s[^;&|]*(--delete\\s+\\S+|:refs/tags/)"]},
+        {"stage": "command-regex", "patterns": ["\\bz(fs|pool)\\s+destroy\\b", "\\bwipefs\\b", "\\bmkfs(\\.[a-z0-9]+)?\\b", "\\bsgdisk\\s[^;&|]*--zap", "\\bdd\\s[^;&|]*\\bof=/dev/", "(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+table)\\b", "docker[^;&|]*\\s(volume\\s+(rm|prune)|system\\s+prune[^;&|]*--volumes)", "vault\\s+kv\\s+(metadata\\s+delete|destroy)\\b", "(?i)kubectl\\s[^;&|]*\\sdelete\\s+(-\\S+\\s+)*([a-z.]+,)*(ns|namespaces?|crds?|customresourcedefinitions?|nodes?|pvs?|persistentvolumes?)(\\.[a-z0-9.]+)?(,[a-z.]*)*(\\s|/|$)", "kubectl\\s[^;&|]*\\sdelete\\b[^;&|]*\\s(-f|-k|--filename|--kustomize)(\\s|=|[^\\s-])", "\\b(terraform|tofu)\\s+(destroy|apply)\\b", "skill\\s+cf-dns\\s+delete", "gh\\s+(repo\\s+(delete|archive)|release\\s+delete|api\\s[^;&|]*-X\\s*DELETE)", "git\\s+push\\s[^;&|]*(--delete\\s+\\S+|:refs/tags/)"]},
         {"stage": "ask", "message": "This cannot be undone on the remote side."}
       ]
     },
@@ -614,8 +648,7 @@
       "tool": "Bash",
       "description": "docker cp on any engine writes a file on this Mac: a destination outside ~/mystuff and temp dirs asks",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[;&|(]\\s*)(docker|podman|nerdctl)\\s+(\\S+\\s+)*cp\\s"]},
-        {"stage": "command-regex", "patterns": ["(?:^|[\\s='\\\"])(?:(?:/(?:[^Utpv]|$|U(?:[^s]|$|s(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$|/(?:[^e]|$|e(?:[^l]|$|l(?:[^i]|$|i(?:[^m]|$|m(?:[^i]|$|i(?:[^n]|$|n(?:[^y]|$|y(?:[^r]|$|r(?:[^o]|$|o(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))))))))|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|p(?:[^r]|$|r(?:[^i]|$|i(?:[^v]|$|v(?:[^a]|$|a(?:[^t]|$|t(?:[^e]|$|e(?:[^/]|$|/(?:[^tv]|$|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$))))))))))))|\\~(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))|\\$(?:[^HT]|$|H(?:[^O]|$|O(?:[^M]|$|M(?:[^E]|$|E(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$))))))))))))))|T(?:[^M]|$|M(?:[^P]|$|P(?:[^D]|$|D(?:[^I]|$|I(?:[^R]|$|R(?:[^/]|$))))))))|\\S*\\.\\./)"]},
+        {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [{"call": ["docker cp", "docker container cp", "podman cp", "podman container cp", "nerdctl cp", "nerdctl container cp"], "rooted_words": true}]}},
         {"stage": "ask", "message": "docker cp touches a path outside ~/mystuff and temp dirs."}
       ]
     },
@@ -665,8 +698,9 @@
       "tool": "Bash",
       "description": "git diff|log|show|format-patch --output (or format-patch -o) to a path outside the repo, ~/mystuff and temp dirs asks",
       "pipeline": [
-        {"stage": "invokes", "args": ["git diff", "git log", "git show", "git format-patch"]},
-        {"stage": "command-regex", "patterns": ["\\s(--output(-directory)?)(\\s+|=)[\\\"']?(?:/(?:[^Utpv]|$|U(?:[^s]|$|s(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$|/(?:[^e]|$|e(?:[^l]|$|l(?:[^i]|$|i(?:[^m]|$|m(?:[^i]|$|i(?:[^n]|$|n(?:[^y]|$|y(?:[^r]|$|r(?:[^o]|$|o(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))))))))|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|p(?:[^r]|$|r(?:[^i]|$|i(?:[^v]|$|v(?:[^a]|$|a(?:[^t]|$|t(?:[^e]|$|e(?:[^/]|$|/(?:[^tv]|$|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$))))))))))))|\\~(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))|\\$(?:[^HT]|$|H(?:[^O]|$|O(?:[^M]|$|M(?:[^E]|$|E(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$))))))))))))))|T(?:[^M]|$|M(?:[^P]|$|P(?:[^D]|$|D(?:[^I]|$|I(?:[^R]|$|R(?:[^/]|$))))))))", "git\\s+format-patch\\s+(\\S+\\s+)*-o\\s*[\\\"']?(?:/(?:[^Utpv]|$|U(?:[^s]|$|s(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$|/(?:[^e]|$|e(?:[^l]|$|l(?:[^i]|$|i(?:[^m]|$|m(?:[^i]|$|i(?:[^n]|$|n(?:[^y]|$|y(?:[^r]|$|r(?:[^o]|$|o(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))))))))|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|p(?:[^r]|$|r(?:[^i]|$|i(?:[^v]|$|v(?:[^a]|$|a(?:[^t]|$|t(?:[^e]|$|e(?:[^/]|$|/(?:[^tv]|$|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$))))))))))))|\\~(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))|\\$(?:[^HT]|$|H(?:[^O]|$|O(?:[^M]|$|M(?:[^E]|$|E(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$))))))))))))))|T(?:[^M]|$|M(?:[^P]|$|P(?:[^D]|$|D(?:[^I]|$|I(?:[^R]|$|R(?:[^/]|$))))))))"]},
+        {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [
+          {"call": ["git diff", "git log", "git show", "git format-patch"], "flags": ["--output", "--output-directory"], "chdir_flags": ["-C"]},
+          {"call": ["git format-patch"], "flags": ["-o"], "chdir_flags": ["-C"]}]}},
         {"stage": "ask", "message": "Writes git output outside the repo and temp dirs."}
       ]
     },
@@ -675,8 +709,10 @@
       "tool": "Bash",
       "description": "sort -o, tree -o and yq -i with an absolute or ~ path outside ~/mystuff and temp dirs asks",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[;&|(]\\s*)sort\\s+(\\S+\\s+)*(-o|--output)", "(^|[;&|(]\\s*)tree\\s+(\\S+\\s+)*-o", "(^|[;&|(]\\s*)yq\\s+(\\S+\\s+)*(-i|--inplace)(\\s|$)"]},
-        {"stage": "command-regex", "patterns": ["(?:^|[\\s='\\\"])(?:(?:/(?:[^Utpv]|$|U(?:[^s]|$|s(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$|/(?:[^e]|$|e(?:[^l]|$|l(?:[^i]|$|i(?:[^m]|$|m(?:[^i]|$|i(?:[^n]|$|n(?:[^y]|$|y(?:[^r]|$|r(?:[^o]|$|o(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))))))))|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|p(?:[^r]|$|r(?:[^i]|$|i(?:[^v]|$|v(?:[^a]|$|a(?:[^t]|$|t(?:[^e]|$|e(?:[^/]|$|/(?:[^tv]|$|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$))))))))))))|\\~(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))|\\$(?:[^HT]|$|H(?:[^O]|$|O(?:[^M]|$|M(?:[^E]|$|E(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$))))))))))))))|T(?:[^M]|$|M(?:[^P]|$|P(?:[^D]|$|D(?:[^I]|$|I(?:[^R]|$|R(?:[^/]|$))))))))|\\S*\\.\\./)"]},
+        {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [
+          {"call": ["sort"], "flags": ["-o", "--output"]},
+          {"call": ["tree"], "flags": ["-o"]},
+          {"call": ["yq"], "when_flags": ["-i", "--inplace"], "rooted_words": true}]}},
         {"stage": "ask", "message": "Writes a file outside ~/mystuff and temp dirs."}
       ]
     },
@@ -692,40 +728,38 @@
     {
       "id": "homelab-docker-allow",
       "tool": "Bash",
-      "description": "Allow one docker call against a homelab engine (flatbox, nas, ovh; a bare docker command uses the current context, flatbox): anchored, separator-free, optional 2>&1 and a pipe tail into filters. Chains fall through to the classifier. Denies and asks above win",
+      "description": "Allow one docker call against a homelab engine (flatbox, nas, ovh; a bare docker command uses the current context, flatbox), optionally with 2>&1 and a pipe tail into read-only filters. Chains fall through to the classifier. Denies and asks above win",
       "pipeline": [
         {"stage": "has-template", "negate": true},
-        {"stage": "command-regex", "patterns": ["^docker\\s+((--context|-c)(\\s+|=)(flatbox|nas|ovh)\\s+)?[a-z][a-z-]*(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^']*'|\\s+\\\"[^\\\"$`]*\\\")*(?:\\s+2>&1)?(?:\\s*\\|\\s*(?:(?:head|tail)(?:\\s+-[a-zA-Z0-9]+(?:\\s+[0-9]+)?)*|wc(?:\\s+-[a-zA-Z]+)*|column(?:\\s+-[a-zA-Z])*|cut(?:\\s+-[dfcb]\\s*(?:[0-9,-]+|'[^'$`\\\\]{1,2}'|\\\"[^\\\"$`\\\\]{1,2}\\\"))*|sort(?:\\s+-[a-np-zA-Z]{1,3})*|e?grep(?:\\s+(?:-[ivnclLhHoqsxwEFGPzaIUTZb]+|-[ABCm]\\s*[0-9]+|--(?:color(?:=[a-z]+)?|line-buffered|ignore-case|invert-match|count|extended-regexp|only-matching|no-messages)))*(?:(?:\\s+-e\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))+|\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))|jq(?:\\s+-[a-eg-kM-Zm-z]+)*\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[A-Za-z0-9_.\\[\\]]+)))*\\s*$"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\|\\s*jq\\s.*\\b(?:env|ENV|input_filename|import|include|getpath|debug|stderr|__loc__|__prog_args)\\b"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\s(login|logout)(\\s|$)", "\\s--(env-file|label-file|secret|build-context|ssh|config|tlscacert|tlscert|tlskey)(\\s|=|$)", "^docker\\s[^|]*\\s-H(\\s|=)", "(^|[/\\s])\\.\\.(/|\\s|$)", "^docker\\s+((--context|-c)(\\s+|=)\\S+\\s+)?context(\\s|$)", "^docker\\s+((--context|-c)(\\s+|=)\\S+\\s+)?((image|container)\\s+)?(load|import|save|export|cp)(\\s|$)"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["^docker\\s+((--context|-c)(\\s+|=)\\S+\\s+)?(image\\s+)?(build|buildx|builder)\\b[^;&|]*(?:^|[\\s='\\\"])(?:(?:/(?:[^Utpv]|$|U(?:[^s]|$|s(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$|/(?:[^e]|$|e(?:[^l]|$|l(?:[^i]|$|i(?:[^m]|$|m(?:[^i]|$|i(?:[^n]|$|n(?:[^y]|$|y(?:[^r]|$|r(?:[^o]|$|o(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))))))))|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|p(?:[^r]|$|r(?:[^i]|$|i(?:[^v]|$|v(?:[^a]|$|a(?:[^t]|$|t(?:[^e]|$|e(?:[^/]|$|/(?:[^tv]|$|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$))))))))))))|\\~(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))|\\$(?:[^HT]|$|H(?:[^O]|$|O(?:[^M]|$|M(?:[^E]|$|E(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$))))))))))))))|T(?:[^M]|$|M(?:[^P]|$|P(?:[^D]|$|D(?:[^I]|$|I(?:[^R]|$|R(?:[^/]|$))))))))|\\S*\\.\\./)", "\\scompose\\s+(\\S+\\s+)*?(-f|--file|--env-file|--project-directory)(\\s+|=)['\\\"]?(?:/(?:[^Utpv]|$|U(?:[^s]|$|s(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$|/(?:[^e]|$|e(?:[^l]|$|l(?:[^i]|$|i(?:[^m]|$|m(?:[^i]|$|i(?:[^n]|$|n(?:[^y]|$|y(?:[^r]|$|r(?:[^o]|$|o(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))))))))|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|p(?:[^r]|$|r(?:[^i]|$|i(?:[^v]|$|v(?:[^a]|$|a(?:[^t]|$|t(?:[^e]|$|e(?:[^/]|$|/(?:[^tv]|$|t(?:[^m]|$|m(?:[^p]|$|p(?:[^/]|$)))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$)))))))))))))))))))|v(?:[^a]|$|a(?:[^r]|$|r(?:[^/]|$|/(?:[^f]|$|f(?:[^o]|$|o(?:[^l]|$|l(?:[^d]|$|d(?:[^e]|$|e(?:[^r]|$|r(?:[^s]|$|s(?:[^/]|$))))))))))))|\\~(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$)))))))))))|\\$(?:[^HT]|$|H(?:[^O]|$|O(?:[^M]|$|M(?:[^E]|$|E(?:[^/]|$|/(?:[^mD]|$|m(?:[^y]|$|y(?:[^s]|$|s(?:[^t]|$|t(?:[^u]|$|u(?:[^f]|$|f(?:[^f]|$|f(?:[^/]|$)))))))|D(?:[^o]|$|o(?:[^w]|$|w(?:[^n]|$|n(?:[^l]|$|l(?:[^o]|$|o(?:[^a]|$|a(?:[^d]|$|d(?:[^s]|$|s(?:[^/]|$))))))))))))))|T(?:[^M]|$|M(?:[^P]|$|P(?:[^D]|$|D(?:[^I]|$|I(?:[^R]|$|R(?:[^/]|$))))))))"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},
+        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "cd_prefix": true, "wrappers": ["timeout"]}},
+        {"stage": "cli-args", "with": {"command": "docker",
+          "pre_flags": {"--context": {"alias": ["-c"], "values": ["flatbox", "nas", "ovh"]}},
+          "max": {"--context": 1},
+          "deny_subcommands": ["context", "load", "import", "save", "export", "cp",
+            "image load", "image import", "image save", "image export", "image cp",
+            "container load", "container import", "container save", "container export", "container cp"],
+          "deny_flags": ["--env-file", "--label-file", "--secret", "--build-context", "--ssh", "--config", "--tlscacert", "--tlscert", "--tlskey", "-H", "--host"],
+          "deny_arg_patterns": ["(^|[/\\s])\\.\\.(/|\\s|$)", "(^|\\s)(login|logout)(\\s|$)"]}},
+        {"stage": "path-zone", "negate": true, "with": {"scope": "main", "zones": ["@zone_work_downloads"], "select": [
+          {"call": ["docker build", "docker buildx", "docker builder", "docker image build", "docker image buildx", "docker image builder"], "rooted_words": true},
+          {"call": ["docker compose"], "flags": ["-f", "--file", "--project-directory"]}]}},
         {"stage": "allow"}
       ]
     },
     {
       "id": "kubectl-read-allow",
       "tool": "Bash",
-      "description": "Allow one read-only kubectl call (get, describe, logs, top, explain, api-resources, version, config get-contexts) when --context comes first: anchored and separator-free so a chained write cannot ride on it; secret value printing is denied above, --raw is excluded",
+      "description": "Allow one read-only kubectl call (get, describe, logs, top, explain, api-resources, version, config get-contexts) when --context is given: one simple call plus read-only filters, so a chained write cannot ride on it; secret value printing is denied above, --raw is excluded",
       "pipeline": [
         {"stage": "has-template", "negate": true},
-        {"stage": "command-regex", "patterns": ["^kubectl\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*--context(\\s+|=)\\S+\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe|logs|top|explain|api-resources|version|config\\s+get-contexts)(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^'$`]*'|\\s+\\\"[^\\\"$`]*\\\")*(?:\\s+2>&1)?(?:\\s*\\|\\s*(?:(?:head|tail)(?:\\s+-[a-zA-Z0-9]+(?:\\s+[0-9]+)?)*|wc(?:\\s+-[a-zA-Z]+)*|column(?:\\s+-[a-zA-Z])*|cut(?:\\s+-[dfcb]\\s*(?:[0-9,-]+|'[^'$`\\\\]{1,2}'|\\\"[^\\\"$`\\\\]{1,2}\\\"))*|sort(?:\\s+-[a-np-zA-Z]{1,3})*|e?grep(?:\\s+(?:-[ivnclLhHoqsxwEFGPzaIUTZb]+|-[ABCm]\\s*[0-9]+|--(?:color(?:=[a-z]+)?|line-buffered|ignore-case|invert-match|count|extended-regexp|only-matching|no-messages)))*(?:(?:\\s+-e\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))+|\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))|jq(?:\\s+-[a-eg-kM-Zm-z]+)*\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[A-Za-z0-9_.\\[\\]]+)))*\\s*$"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\s--raw(\\s|=|$)", "\\s(-f|--follow|--watch|-w)(\\s|$)"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\|\\s*jq\\s.*\\b(?:env|ENV|input_filename|import|include|getpath|debug|stderr|__loc__|__prog_args)\\b"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["^kubectl\\s[^|]*(?:\\s(--(kubeconfig|server|token|certificate-authority|client-certificate|client-key|username|password|as|as-group|as-uid|cluster|user|cache-dir|profile|profile-output|tls-server-name|insecure-skip-tls-verify)(\\s|=|$)|-s(\\s|=|\\S))|--context(\\s|=)(\\S*\\s)*.*\\s--context(\\s|=))", "^kubectl\\s[^|]*(?:\\s((-o|--output)(\\s+|=|)[a-z-]*file(=|\\s|$)|--template(-file)?(\\s|=|$)|-f(\\s|=|\\S)|--filename(\\s|=|$)|-k(\\s|=|\\S)|--kustomize(\\s|=|$)))"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},
-        {"stage": "allow"}
-      ]
-    },
-    {
-      "id": "ssh-allow-pull-relative",
-      "tool": "Bash",
-      "description": "scp or rsync pull from a homelab host into a relative local path: allowed only when the working directory is under ~/mystuff or a temp dir",
-      "pipeline": [
-        {"stage": "command-regex", "patterns": ["^scp\\s+((?:-[rpqCO346v]+|-P\\s*[0-9]+|-o\\s*(?:(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)|'(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)'|\\\"(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)\\\"))\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev):[^\\s;&|<>$`()]+\\s+[^\\s;&|<>$`()'\\\"\\\\/~-][^\\s;&|<>$`()]*$", "^rsync\\s+((?:-[avzrltpgoDnPhiu]+|--(?:progress|partial|dry-run|stats))\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev):[^\\s;&|<>$`()]+\\s+[^\\s;&|<>$`()'\\\"\\\\/~-][^\\s;&|<>$`()]*$"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["(^|[/\\s])\\.\\.(/|\\s|$)"]},
-        {"stage": "cwd-contains", "args": ["/Users/eliminyro/mystuff/", "/private/tmp/"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},
+        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "cd_prefix": true, "wrappers": ["timeout"]}},
+        {"stage": "cli-args", "with": {"command": "kubectl",
+          "pre_flags": {"--context": {"required": true}, "--namespace": {"alias": ["-n"]}},
+          "subcommands": ["get", "describe", "logs", "top", "explain", "api-resources", "version", "config get-contexts"],
+          "max": {"--context": 1},
+          "value_flags": ["-o", "-l", "-n", "-c", "-L"],
+          "deny_flags": ["--raw", "-f", "--follow", "--filename", "-w", "--watch", "-k", "--kustomize", "--template", "--template-file", "@kubectl_connection_flags"],
+          "flag_values": {"--output": {"alias": ["-o"], "deny": ["*file*"]}}}},
         {"stage": "allow"}
       ]
     },
@@ -735,9 +769,12 @@
       "description": "Allow one kubectl delete against the non-prod GKE cluster (gke_a11s-dev_*). Namespace deletes and live clusters ask above",
       "pipeline": [
         {"stage": "has-template", "negate": true},
-        {"stage": "command-regex", "patterns": ["^kubectl\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*--context(\\s+|=)gke_a11s-dev_\\S+\\s+((-n|--namespace)(\\s+|=)\\S+\\s+)*delete(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^'$`]*'|\\s+\\\"[^\\\"$`]*\\\")*\\s*$"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["^kubectl\\s[^|]*(?:\\s(--(kubeconfig|server|token|certificate-authority|client-certificate|client-key|username|password|as|as-group|as-uid|cluster|user|cache-dir|profile|profile-output|tls-server-name|insecure-skip-tls-verify)(\\s|=|$)|-s(\\s|=|\\S))|--context(\\s|=)(\\S*\\s)*.*\\s--context(\\s|=))"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},
+        {"stage": "single-call", "with": {"cd_prefix": true}},
+        {"stage": "cli-args", "with": {"command": "kubectl",
+          "pre_flags": {"--context": {"required": true, "values": ["gke_a11s-dev_*"]}, "--namespace": {"alias": ["-n"]}},
+          "subcommands": ["delete"],
+          "max": {"--context": 1},
+          "deny_flags": ["@kubectl_connection_flags"]}},
         {"stage": "allow"}
       ]
     },
@@ -805,11 +842,25 @@
     {
       "id": "ssh-allow-known-hosts",
       "tool": "Bash",
-      "description": "Allow ssh, scp and rsync to homelab hosts (nas, ovh, flatbox, stick, opn, claude-dev). Whitelist: only listed -o keys (StrictHostKeyChecking, ConnectTimeout, BatchMode, ServerAlive*, LogLevel, ConnectionAttempts, Compression, RequestTTY, ForwardAgent=no, UserKnownHostsFile=/dev/null) and safe short flags are accepted, anything else gets no allow. The host is matched in destination position; this Mac and work machines are not listed",
+      "description": "Allow one ssh, scp or rsync call to a homelab host (nas, ovh, flatbox, stick, opn, claude-dev). Only listed flags and -o keys pass; a pull must land inside ~/mystuff or a temp dir, resolved against the working directory. This Mac and work machines are not listed",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["^ssh\\s+((?:-[46qvTtnNC]+|-p\\s*[0-9]+|-l\\s+[a-z_][a-z0-9_-]*|-o\\s*(?:(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)|'(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)'|\\\"(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)\\\"))\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev)(?:\\s+(?:[^\\s\\\"'\\\\$;&|<>`()-]|'[^-'][^']*'|\\\"[^-\\\"$`\\\\][^\\\"$`\\\\]*\\\")(?:[^\\s;&|<>$`()'\\\"\\\\]|\\s|'[^']*'|\\\"[^\\\"$`\\\\]*\\\")*)?(?:\\s+2>&1)?(?:\\s*\\|\\s*(?:(?:head|tail)(?:\\s+-[a-zA-Z0-9]+(?:\\s+[0-9]+)?)*|wc(?:\\s+-[a-zA-Z]+)*|column(?:\\s+-[a-zA-Z])*|cut(?:\\s+-[dfcb]\\s*(?:[0-9,-]+|'[^'$`\\\\]{1,2}'|\\\"[^\\\"$`\\\\]{1,2}\\\"))*|sort(?:\\s+-[a-np-zA-Z]{1,3})*|e?grep(?:\\s+(?:-[ivnclLhHoqsxwEFGPzaIUTZb]+|-[ABCm]\\s*[0-9]+|--(?:color(?:=[a-z]+)?|line-buffered|ignore-case|invert-match|count|extended-regexp|only-matching|no-messages)))*(?:(?:\\s+-e\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))+|\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()'\\\"\\\\]*))|jq(?:\\s+-[a-eg-kM-Zm-z]+)*\\s+(?:'[^'$`]*'|\\\"[^\\\"$`]*\\\"|[A-Za-z0-9_.\\[\\]]+)))*\\s*$", "^scp\\s+((?:-[rpqCO346v]+|-P\\s*[0-9]+|-o\\s*(?:(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)|'(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)'|\\\"(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)\\\"))\\s+)*([^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()]*\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev):[^\\s;&|<>$`()]+$", "^scp\\s+((?:-[rpqCO346v]+|-P\\s*[0-9]+|-o\\s*(?:(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)|'(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)'|\\\"(?i:stricthostkeychecking[=\\s]+(yes|no|accept-new|ask|off)|connecttimeout[=\\s]+[0-9]+|batchmode[=\\s]+(yes|no)|serveraliveinterval[=\\s]+[0-9]+|serveralivecountmax[=\\s]+[0-9]+|loglevel[=\\s]+(quiet|fatal|error|info|verbose|debug[123]?)|connectionattempts[=\\s]+[0-9]+|compression[=\\s]+(yes|no)|requesttty[=\\s]+(yes|no|force|auto)|forwardagent[=\\s]+no|userknownhostsfile[=\\s]+/dev/null)\\\"))\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev):[^\\s;&|<>$`()]+\\s+(?:/Users/eliminyro/mystuff/|~/mystuff/|/tmp/|/private/tmp/|/var/folders/|/private/var/folders/)[^\\s;&|<>$`()]+?$", "^rsync\\s+((?:-[avzrltpgoDnPhiu]+|--(?:progress|partial|dry-run|stats|delete))\\s+)*([^\\s;&|<>$`()'\\\"\\\\-][^\\s;&|<>$`()]*\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev):[^\\s;&|<>$`()]+$", "^rsync\\s+((?:-[avzrltpgoDnPhiu]+|--(?:progress|partial|dry-run|stats))\\s+)*([a-z_][a-z0-9_.-]*@)?(nas|ovh|flatbox|stick|opn|claude-dev):[^\\s;&|<>$`()]+\\s+(?:/Users/eliminyro/mystuff/|~/mystuff/|/tmp/|/private/tmp/|/var/folders/|/private/var/folders/)[^\\s;&|<>$`()]+?$"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["(^|[/\\s])\\.\\.(/|\\s|$)"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},
+        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "cd_prefix": true}},
+        {"stage": "ssh-target", "with": {"match": ["allowed"],
+          "hosts": ["@homelab_hosts"],
+          "user_pattern": "^[a-z_][a-z0-9_.-]*$",
+          "ssh":   {"flags": "46qvTtnNC", "value_flags": {"-p": "int", "-l": "user"}},
+          "scp":   {"flags": "rpqCO346v", "value_flags": {"-P": "int"}},
+          "rsync": {"flags": "avzrltpgoDnPhiu", "long": ["--progress", "--partial", "--dry-run", "--stats"], "push_long": ["--delete"]},
+          "options": {
+            "stricthostkeychecking": ["yes", "no", "accept-new", "ask", "off"],
+            "connecttimeout": "int", "batchmode": ["yes", "no"],
+            "serveraliveinterval": "int", "serveralivecountmax": "int",
+            "loglevel": ["quiet", "fatal", "error", "info", "verbose", "debug", "debug1", "debug2", "debug3"],
+            "connectionattempts": "int", "compression": ["yes", "no"],
+            "requesttty": ["yes", "no", "force", "auto"],
+            "forwardagent": ["no"], "userknownhostsfile": ["/dev/null"]},
+          "push": true,
+          "pull_zones": ["@zone_work"]}},
         {"stage": "allow"}
       ]
     },
