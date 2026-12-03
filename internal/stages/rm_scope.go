@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -281,9 +282,15 @@ func (s *rmScopeStage) inside(word, cwd string, dirs, repos []string) bool {
 	return !slices.ContainsFunc(strings.Split(real[len(top)+1:], "/"), func(c string) bool { return strings.EqualFold(c, ".git") })
 }
 
-// hasUnder compares case-insensitively: the disk may be, and .GIT is .git there.
+// hasUnder compares case-insensitively on darwin only, where the disk is.
 func hasUnder(p, root string) bool {
-	return len(p) > len(root) && strings.EqualFold(p[:len(root)], root) && p[len(root)] == '/'
+	if len(p) <= len(root) || p[len(root)] != '/' {
+		return false
+	}
+	if runtime.GOOS == "darwin" {
+		return strings.EqualFold(p[:len(root)], root)
+	}
+	return p[:len(root)] == root
 }
 
 // realPath resolves symlinks in the nearest existing ancestor and appends the part that does not exist.

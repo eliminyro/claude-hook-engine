@@ -322,6 +322,24 @@ func preOutputTool(t *testing.T, tool, command string) map[string]any {
 	return m["hookSpecificOutput"].(map[string]any)
 }
 
+// The docker and kubectl allow rules sit above template-rewrite, so a templated call must not be
+// allowed as written: the secret template would reach the tool unresolved.
+func TestProductionTemplatedAllowRulesReachRewrite(t *testing.T) {
+	const prefix = "secretctl exec --raw -- "
+	for _, cmd := range []string{
+		"docker --context nas run --rm -e TOKEN={{vault:homelab@common:a}} alpine true",
+		"kubectl --context x get pods -o name -l app={{vault:homelab@common:a}}",
+		"kubectl --context gke_a11s-dev_x delete pod {{vault:homelab@common:a}}",
+	} {
+		h := preOutput(t, cmd)
+		upd, _ := h["updatedInput"].(map[string]any)
+		got, _ := upd["command"].(string)
+		if h["permissionDecision"] != "allow" || !strings.HasPrefix(got, prefix) {
+			t.Errorf("%q: want a rewrite through secretctl, got %v", cmd, h)
+		}
+	}
+}
+
 func TestProductionStripMarkerReachesClaude(t *testing.T) {
 	const mk = "[no-" + "task]"
 	const body = "## What changed\nx\n\n## Why\ny\n\n## What to check\nz"
@@ -922,7 +940,7 @@ func TestProductionZonePermissions(t *testing.T) {
 		{"ssh nas ls && reboot", "deny"},
 		{"ssh nas ls; shutdown -h now", "deny"},
 		{"ssh nas uptime\nreboot", "deny"},
-		{"ssh nas uptime\nsudo shutdown -h now", ""},
+		{"ssh nas uptime\nsudo shutdown -h now", "deny"},
 		{"ssh nas uptime\necho reboot", ""},
 		{"ssh -t nas 'sudo reboot' | sh", ""},
 		{"ssh nas sudo wipefs -a /dev/sdz", "ask"},
@@ -934,12 +952,20 @@ func TestProductionZonePermissions(t *testing.T) {
 		{"ssh nas sudo dd of=/dev/sdz", "deny"},
 		{"ssh nas \"sudo wipefs -a /dev/sdz\"", "ask"},
 		{"ssh nas 'sudo sgdisk -p /dev/sdz'", "allow"},
-		{"ssh nas ls\n/sbin/reboot", ""},
-		{"ssh nas ls\nsudo -n /sbin/reboot", ""},
-		{"ssh nas ls\nnohup reboot", ""},
-		{"ssh nas ls\u2028/usr/sbin/shutdown -h now", ""},
-		{"ssh nas ls\u0085timeout 5 reboot", ""},
-		{"ssh nas ls\rsudo reboot", ""},
+		{"sudo --user root reboot", "deny"},
+		{"sudo --bogus x rm -rf /etc", "ask"},
+		{"sudo --bogus x reboot", "ask"},
+		{"timeout --bogus 5 ls", "ask"},
+		{`sudo "$X" cat f`, "ask"},
+		{`timeout 5 "$X" cat`, "ask"},
+		{"nice -n 5 $(echo rm) ls", "ask"},
+		{"ls $X", ""},
+		{"ssh nas ls\n/sbin/reboot", "deny"},
+		{"ssh nas ls\nsudo -n /sbin/reboot", "deny"},
+		{"ssh nas ls\nnohup reboot", "deny"},
+		{"ssh nas ls\u2028/usr/sbin/shutdown -h now", "deny"},
+		{"ssh nas ls\u0085timeout 5 reboot", "deny"},
+		{"ssh nas ls\rsudo reboot", "deny"},
 		{"ssh nas ls\necho /sbin/rebooted", ""},
 		{"ssh nas ls\nx=1 reboot", "deny"},
 		{"ssh nas ls\n{ reboot\n}", "deny"},

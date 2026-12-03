@@ -30,6 +30,24 @@ type Config struct {
 	MemoryMCP          MemoryMCPConfig                    `json:"memory_mcp" yaml:"memory_mcp"`
 	SelfUpdate         SelfUpdateConfig                   `json:"self_update" yaml:"self_update"`
 	Journal            JournalConfig                      `json:"journal" yaml:"journal"`
+
+	// Sets are named string lists that "@name" elements under a stage's with expand to.
+	Sets map[string][]string `json:"sets" yaml:"sets"`
+	// Filters are the argument specs single-call checks the pipe tail against.
+	Filters map[string]FilterSpec `json:"filters" yaml:"filters"`
+}
+
+// FilterSpec describes the arguments one read-only filter command accepts.
+type FilterSpec struct {
+	SameAs         string            `json:"same_as,omitempty" yaml:"same_as,omitempty"`
+	Bundle         string            `json:"bundle,omitempty" yaml:"bundle,omitempty"` // character class of single-letter flags
+	IntAfterFlag   bool              `json:"int_after_flag,omitempty" yaml:"int_after_flag,omitempty"`
+	ValueFlags     map[string]string `json:"value_flags,omitempty" yaml:"value_flags,omitempty"` // flag -> validator
+	Long           []string          `json:"long,omitempty" yaml:"long,omitempty"`
+	LongValues     map[string]string `json:"long_values,omitempty" yaml:"long_values,omitempty"`
+	Operands       int               `json:"operands,omitempty" yaml:"operands,omitempty"`
+	OperandsUnless string            `json:"operands_unless,omitempty" yaml:"operands_unless,omitempty"`
+	DenyWords      []string          `json:"deny_words,omitempty" yaml:"deny_words,omitempty"`
 }
 
 // JournalConfig switches the compact/clear session summaries written to the
@@ -158,6 +176,11 @@ type StageConfig struct {
 	Fields []string `json:"fields,omitempty" yaml:"fields,omitempty"`
 	Exempt []string `json:"exempt,omitempty" yaml:"exempt,omitempty"`
 	Max    int      `json:"max,omitempty" yaml:"max,omitempty"`
+
+	// With is the settings block of the parser stages; each stage decodes it strictly.
+	With map[string]any `json:"with,omitempty" yaml:"with,omitempty"`
+	// Filters is filled by Load with the specs named in With["filters"].
+	Filters map[string]FilterSpec `json:"-" yaml:"-"`
 }
 
 // LocalPath is the machine-only settings file that sits next to a rules file:
@@ -206,6 +229,9 @@ func Load(path string) (*Config, error) {
 		return &cfg, nil
 	}
 
+	if err := expandSets(&cfg); err != nil {
+		return nil, fmt.Errorf("rules config: %w", err)
+	}
 	applyDefaults(&cfg)
 	return &cfg, nil
 }
