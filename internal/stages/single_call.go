@@ -150,24 +150,7 @@ func allStatic(ws []word) bool {
 	return true
 }
 
-func (s *singleCallStage) cdTarget(st *syntax.Stmt) (string, bool) {
-	c, ok := simpleCall(st)
-	if !ok || len(st.Redirs) != 0 || len(c.Assigns) != 0 || len(c.Args) != 2 {
-		return "", false
-	}
-	argv := newWords(c.Args)
-	if argv[0].val != "cd" || !allStatic(argv) || argv[1].glob || strings.HasPrefix(argv[1].val, "-") || argv[1].val == "" {
-		return "", false
-	}
-	dir := argv[1].val
-	if argv[1].tilde {
-		if s.home == "" {
-			return "", false
-		}
-		dir = s.home + dir[1:]
-	}
-	return dir, true
-}
+func (s *singleCallStage) cdTarget(st *syntax.Stmt) (string, bool) { return staticCd(st, s.home) }
 
 func joinCwd(cwd, dir string) string {
 	if path.IsAbs(dir) {
@@ -184,14 +167,15 @@ func (s *singleCallStage) mainCall(st *syntax.Stmt) (effCall, bool) {
 	if !ok {
 		return effCall{}, false
 	}
-	switch len(st.Redirs) {
-	case 0:
-	case 1:
-		if !s.with.StderrToStdout || !isStderrToStdout(st.Redirs[0]) {
+	others := 0
+	for _, r := range st.Redirs {
+		if isDevNull(r) {
+			continue
+		}
+		others++
+		if others > 1 || !s.with.StderrToStdout || !isStderrToStdout(r) {
 			return effCall{}, false
 		}
-	default:
-		return effCall{}, false
 	}
 	assigned := assignNames(c.Assigns)
 	for _, a := range c.Assigns {
@@ -223,6 +207,20 @@ func (s *singleCallStage) mainCall(st *syntax.Stmt) (effCall, bool) {
 		}
 	}
 	return effCall{name: inner[0].name, argv: inner, assigned: append(assigned, wrapAssigned...), rsh: rsh, rshVars: rshVars, node: c}, true
+}
+
+// isDevNull reports >/dev/null, 2>/dev/null and &>/dev/null.
+func isDevNull(r *syntax.Redirect) bool {
+	if r.Hdoc != nil || r.Word == nil || r.Word.Lit() != "/dev/null" {
+		return false
+	}
+	switch r.Op {
+	case syntax.RdrOut:
+		return r.N == nil || r.N.Value == "1" || r.N.Value == "2"
+	case syntax.RdrAll:
+		return r.N == nil
+	}
+	return false
 }
 
 func isStderrToStdout(r *syntax.Redirect) bool {

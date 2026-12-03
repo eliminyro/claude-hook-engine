@@ -146,12 +146,12 @@ var assignSubstFallbackRe = regexp.MustCompile("(^|[\\s;&|(])[A-Za-z_][A-Za-z0-9
 // hasAssignSubst reports a command-prefix assignment (VAR=$(...) cmd) whose value
 // runs a command substitution: hidden code that the allow and rewrite stages must not pass.
 func hasAssignSubst(raw string) bool {
-	f, err := syntax.NewParser().Parse(strings.NewReader(raw), "")
-	if err != nil {
+	p := parseShell(raw)
+	if p.err != nil {
 		return assignSubstFallbackRe.MatchString(raw)
 	}
 	found := false
-	syntax.Walk(f, func(n syntax.Node) bool {
+	syntax.Walk(p.file, func(n syntax.Node) bool {
 		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 0 {
 			for _, a := range call.Assigns {
 				syntax.Walk(a, func(m syntax.Node) bool {
@@ -254,11 +254,11 @@ func normalizeCommandParts(raw string) (string, string) {
 // leadingAssignEnd returns the offset where the command word starts after the
 // leading assignments of cmd's first statement.
 func leadingAssignEnd(cmd string) (int, bool) {
-	f, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
-	if err != nil || len(f.Stmts) == 0 {
+	p := parseShell(cmd)
+	if p.err != nil || len(p.file.Stmts) == 0 {
 		return 0, false
 	}
-	call, ok := f.Stmts[0].Cmd.(*syntax.CallExpr)
+	call, ok := p.file.Stmts[0].Cmd.(*syntax.CallExpr)
 	if !ok || len(call.Assigns) == 0 || len(call.Args) == 0 {
 		return 0, false
 	}

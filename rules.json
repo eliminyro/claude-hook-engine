@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 3,
   "defaults": {},
   "sets": {
     "homelab_hosts": ["nas", "ovh", "flatbox", "stick", "opn", "claude-dev"],
@@ -404,6 +404,7 @@
     {
       "id": "template-block-leaky",
       "tool": "Bash",
+      "per": "call",
       "description": "Block secret templates given to commands that print args/stdin or run inline code (regex; blocklist wins, evaluated before the allow-guard)",
       "pipeline": [
         { "stage": "has-template" },
@@ -425,6 +426,7 @@
     {
       "id": "template-require-allowed-consumer",
       "tool": "Bash",
+      "per": "call",
       "description": "Deny secret templates for any command not on the allowed-consumer list (regex; default-deny). Blocklist above takes precedence.",
       "pipeline": [
         { "stage": "has-template" },
@@ -459,6 +461,7 @@
     {
       "id": "block-cat-no-pipe",
       "tool": "Bash",
+      "per": "call",
       "description": "Redirect cat to Read tool when not piped. A cat that only feeds a heredoc (cat <<EOF, cat > f <<EOF) is exempt, so cat <<x; cat big still rides along (context hygiene only, not security)",
       "pipeline": [
         { "stage": "has-pipe", "negate": true },
@@ -470,6 +473,7 @@
     {
       "id": "block-grep-unbounded",
       "tool": "Bash",
+      "per": "call",
       "description": "Block only unbounded grep/rg. Piped or self-limiting forms (-c/-l/-q/-m N) pass; the redirect names no tool, since Grep is absent in some sessions",
       "pipeline": [
         { "stage": "has-pipe", "negate": true },
@@ -503,6 +507,7 @@
     {
       "id": "kubectl-unfiltered",
       "tool": "Bash",
+      "per": "call",
       "description": "Require bounded output for kubectl get/describe (a pipe or -o json|yaml|name|wide|jsonpath|custom-columns|go-template), with --context and -n in any order",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
@@ -514,6 +519,7 @@
     {
       "id": "kubectl-logs-unbounded",
       "tool": "Bash",
+      "per": "call",
       "description": "Require --tail or --since for kubectl logs, also when --context comes first",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*logs(\\s|$)"]},
@@ -524,6 +530,7 @@
     {
       "id": "unbounded-git-log",
       "tool": "Bash",
+      "per": "call",
       "description": "Catch unbounded git log/diff",
       "pipeline": [
         {"stage": "invokes", "args": ["git log", "git diff"]},
@@ -572,6 +579,7 @@
     {
       "id": "control-plane-touch-ask-bash",
       "tool": "Bash",
+      "per": "call",
       "description": "A command that names a protected local path and is not a pure reader asks (also catches PATH/DOCKER_HOST/KUBECONFIG/CLAUDE_* assignments)",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["\\.claude/(settings|hooks|context|CLAUDE\\.md|plugins|skills/secrets)", "\\.claude\\.json", "\\.local/bin/(claude-hook-engine|secretctl|skill)", "\\.config/secretctl", "\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)(\\s|$|['\\\")])", "Library/Launch(Agents|Daemons)", "ClaudeCode/managed-settings", "(^|[\\s;&|])(PATH|HOME|DOCKER_HOST|DOCKER_CONTEXT|KUBECONFIG|VAULT_TOKEN|CLAUDE_[A-Z_]+)="]},
@@ -729,10 +737,10 @@
     {
       "id": "homelab-docker-allow",
       "tool": "Bash",
-      "description": "Allow one docker call against a homelab engine (flatbox, nas, ovh; a bare docker command uses the current context, flatbox), optionally with 2>&1 and a pipe tail into read-only filters. Chains fall through to the classifier. Denies and asks above win",
+      "per": "call",
+      "description": "Allow one docker call against a homelab engine (flatbox, nas, ovh; a bare docker command uses the current context, flatbox), optionally with 2>&1 or a /dev/null redirect and a pipe tail into read-only filters. Judged per call: a chain is allowed only when every call is. Denies and asks win",
       "pipeline": [
-        {"stage": "has-template", "negate": true},
-        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "cd_prefix": true, "wrappers": ["timeout"]}},
+        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "wrappers": ["timeout"]}},
         {"stage": "cli-args", "with": {"command": "docker",
           "pre_flags": {"--context": {"alias": ["-c"], "values": ["flatbox", "nas", "ovh"]}},
           "max": {"--context": 1},
@@ -750,10 +758,10 @@
     {
       "id": "kubectl-read-allow",
       "tool": "Bash",
-      "description": "Allow one read-only kubectl call (get, describe, logs, top, explain, api-resources, version, config get-contexts) when --context is given: one simple call plus read-only filters, so a chained write cannot ride on it; secret value printing is denied above, --raw is excluded",
+      "per": "call",
+      "description": "Allow one read-only kubectl call (get, describe, logs, top, explain, api-resources, version, config get-contexts) when --context is given: one simple call plus read-only filters, judged per call so a chained write is not allowed by it; secret value printing is denied above, --raw is excluded",
       "pipeline": [
-        {"stage": "has-template", "negate": true},
-        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "cd_prefix": true, "wrappers": ["timeout"]}},
+        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "wrappers": ["timeout"]}},
         {"stage": "cli-args", "with": {"command": "kubectl",
           "pre_flags": {"--context": {"required": true}, "--namespace": {"alias": ["-n"]}},
           "subcommands": ["get", "describe", "logs", "top", "explain", "api-resources", "version", "config get-contexts"],
@@ -767,10 +775,10 @@
     {
       "id": "kubectl-dev-delete-allow",
       "tool": "Bash",
+      "per": "call",
       "description": "Allow one kubectl delete against the non-prod GKE cluster (gke_a11s-dev_*). Namespace deletes and live clusters ask above",
       "pipeline": [
-        {"stage": "has-template", "negate": true},
-        {"stage": "single-call", "with": {"cd_prefix": true}},
+        {"stage": "single-call"},
         {"stage": "cli-args", "with": {"command": "kubectl",
           "pre_flags": {"--context": {"required": true, "values": ["gke_a11s-dev_*"]}, "--namespace": {"alias": ["-n"]}},
           "subcommands": ["delete"],
@@ -782,19 +790,20 @@
     {
       "id": "vault-kv-write-allow",
       "tool": "Bash",
+      "per": "call",
       "description": "Allow one vault kv put|patch|delete|undelete (versioned and restorable); metadata delete and destroy ask above, commands with a secret template go through template-rewrite instead",
       "pipeline": [
-        {"stage": "has-template", "negate": true},
-        {"stage": "command-regex", "patterns": ["^vault\\s+kv\\s+(put|patch|delete|undelete)(\\s+[^;&|<>$`()\\s'\\\"]+|\\s+'[^']*'|\\s+\\\"[^\\\"$`]*\\\")*\\s*$"]},
+        {"stage": "single-call"},
+        {"stage": "command-regex", "patterns": ["^vault\\s+kv\\s+(put|patch|delete|undelete)(\\s|$)"]},
         {"stage": "command-regex", "negate": true, "patterns": ["\\s-{1,2}(address|agent-address|ca-cert|ca-path|client-cert|client-key|header|tls-server-name|tls-skip-verify|namespace|wrap-ttl)(\\s|=)", "(=|\\s)@\\S"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["[\\n\\r\\x{85}\\x{2028}\\x{2029}]"]},
         {"stage": "allow"}
       ]
     },
     {
       "id": "rm-outside-scope-ask",
       "tool": "Bash",
-      "description": "Ask before any command that may delete (rm, unlink, rmdir, shred, find -delete/-exec, sudo or xargs rm) unless the allow rule below accepts it. Must precede block-find-unbounded or its deny wins first; follows the context-flood denies so they win",
+      "per": "call",
+      "description": "Ask before any command that may delete (rm, unlink, rmdir, shred, find -delete/-exec, sudo or xargs rm) unless the allow rule below accepts it. Judged per call. Must precede block-find-unbounded or its deny wins first",
       "pipeline": [
         {
           "stage": "rm-scope",
@@ -816,7 +825,8 @@
     {
       "id": "rm-in-scope-allow",
       "tool": "Bash",
-      "description": "Allow only plain rm and find -delete statements joined by &&, every target strictly inside a git work tree under ~/mystuff, the temp dirs or ~/Downloads; any other command gets no decision here",
+      "per": "call",
+      "description": "Allow one plain rm or find -delete call, every target strictly inside a git work tree under ~/mystuff, the temp dirs or ~/Downloads; any other call gets no decision here",
       "pipeline": [
         {
           "stage": "rm-scope-safe",
@@ -829,6 +839,7 @@
     {
       "id": "block-find-unbounded",
       "tool": "Bash",
+      "per": "call",
       "description": "Block only unbounded find. Piped or depth-limited forms pass; the redirect names no tool, since Glob is absent in some sessions",
       "pipeline": [
         { "stage": "has-pipe", "negate": true },
@@ -843,9 +854,10 @@
     {
       "id": "ssh-allow-known-hosts",
       "tool": "Bash",
+      "per": "call",
       "description": "Allow one ssh, scp or rsync call to a homelab host (nas, ovh, flatbox, stick, opn, claude-dev). Only listed flags and -o keys pass; a pull must land inside ~/mystuff or a temp dir, resolved against the working directory. This Mac and work machines are not listed",
       "pipeline": [
-        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true, "cd_prefix": true}},
+        {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true}},
         {"stage": "ssh-target", "with": {"match": ["allowed"],
           "hosts": ["@homelab_hosts"],
           "user_pattern": "^[a-z_][a-z0-9_.-]*$",

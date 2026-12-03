@@ -81,7 +81,6 @@ func TestRmScopeDecisions(t *testing.T) {
 		{"allow", "@REPO", "rm -rf ./build"},
 		{"allow", "@HOME", "rm -rf @TD/x"},
 		{"allow", "@HOME", "rm -rf ~/Downloads/x"},
-		{"allow", "@REPO", "rm x && rm -rf build"},
 		{"allow", "@REPO", "find build -type f -maxdepth 2 -name foo.pyc -empty -delete"},
 		{"allow", "@REPO", "rm -- -x"},
 		{"allow", "@TD", "rm link"}, // the link itself, not its target
@@ -109,6 +108,8 @@ func TestRmScopeDecisions(t *testing.T) {
 		{"ask", "@REPO", `rm "$TMPDIR/x"`},
 		{"ask", "@REPO", "rm x; ls"},
 		{"ask", "@REPO", "rm x && make"},
+		{"ask", "@REPO", "rm x && rm -rf build"}, // chains are split into units before the stage runs
+		{"ask", "@REPO", "rm x &"},
 		{"ask", "@REPO", "A=$(true) rm x"},
 		{"ask", "@REPO", "rm 'x"},
 		{"ask", "@REPO", "for f in a b; do rm $f; done"},

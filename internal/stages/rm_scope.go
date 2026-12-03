@@ -29,8 +29,8 @@ var (
 	defaultRmRepos = []string{"~/mystuff"}
 	defaultRmDirs  = []string{"/tmp", "/private/tmp", "$TMPDIR", "~/Downloads"}
 
-	// The raw command may hold only these characters; & is checked separately.
-	rmCharsRe    = regexp.MustCompile(`^[A-Za-z0-9._/~ &-]+$`)
+	// The raw command may hold only these characters.
+	rmCharsRe    = regexp.MustCompile(`^[A-Za-z0-9._/~ -]+$`)
 	rmPathRe     = regexp.MustCompile(`^(~/)?[A-Za-z0-9._/-]+$`)
 	rmOptRe      = regexp.MustCompile(`^-[A-Za-z]+$`)
 	rmClusterCRe = regexp.MustCompile(`^-[A-Za-z]*c[A-Za-z]*$`)
@@ -51,9 +51,9 @@ var (
 	rmUnparsableRe = regexp.MustCompile(`\b(rm|unlink|rmdir|shred)\b|-(delete|exec|execdir|ok|okdir)\b`)
 )
 
-// rmScopeStage is a strict allowlist. rm-scope-safe matches only a plain command of
-// rm and find ... -delete statements joined by &&, every target strictly inside a
-// safe place. rm-scope matches any other command that may delete. It never runs the command.
+// rmScopeStage is a strict allowlist. rm-scope-safe matches only one plain rm or
+// find ... -delete call, every target strictly inside a safe place. rm-scope matches
+// any other call that may delete. It never runs the command.
 type rmScopeStage struct {
 	repos, dirs []string
 	safeOnly    bool
@@ -110,33 +110,24 @@ func (s *rmScopeStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult,
 	return pipeline.Continue, nil
 }
 
-// parseRmSafe returns the target paths when raw is only rm and find -delete
-// statements joined by &&, in the narrow shape the allow rule accepts.
+// parseRmSafe returns the target paths when raw is one plain rm or find -delete
+// call, in the narrow shape the allow rule accepts. Chains arrive as separate units.
 func parseRmSafe(raw string) ([]string, bool) {
 	raw = strings.TrimSpace(raw)
 	if !rmCharsRe.MatchString(raw) {
 		return nil, false
 	}
-	var paths []string
-	for _, seg := range strings.Split(raw, "&&") {
-		w := strings.Fields(seg)
-		if strings.Contains(seg, "&") || len(w) == 0 {
-			return nil, false
-		}
-		var p []string
-		var ok bool
-		switch w[0] {
-		case "rm":
-			p, ok = parseRm(w[1:])
-		case "find":
-			p, ok = parseFind(w[1:])
-		}
-		if !ok {
-			return nil, false
-		}
-		paths = append(paths, p...)
+	w := strings.Fields(raw)
+	if len(w) == 0 {
+		return nil, false
 	}
-	return paths, true
+	switch w[0] {
+	case "rm":
+		return parseRm(w[1:])
+	case "find":
+		return parseFind(w[1:])
+	}
+	return nil, false
 }
 
 func rmPathOK(w string) bool {
@@ -346,12 +337,12 @@ func gitTop(dir string) string {
 
 // hasDeletion reports whether any command in raw, however nested, may delete. Unsure counts as yes.
 func hasDeletion(raw string) bool {
-	f, err := syntax.NewParser().Parse(strings.NewReader(raw), "")
-	if err != nil {
+	p := parseShell(raw)
+	if p.err != nil {
 		return rmUnparsableRe.MatchString(raw)
 	}
 	found := false
-	syntax.Walk(f, func(n syntax.Node) bool {
+	syntax.Walk(p.file, func(n syntax.Node) bool {
 		if c, ok := n.(*syntax.CallExpr); ok && callDeletes(c, raw) {
 			found = true
 		}

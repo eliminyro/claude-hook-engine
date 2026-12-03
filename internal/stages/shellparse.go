@@ -4,6 +4,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 
 	"mvdan.cc/sh/v3/syntax"
 
@@ -115,9 +116,26 @@ const oddChars = "\r\u0085  "
 
 var oddNewlines = strings.NewReplacer("\r", "\n", "\u0085", "\n", " ", "\n", " ", "\n")
 
+var (
+	parseMu    sync.Mutex
+	parseMemo  = map[string]*shellParse{}
+	parseLimit = 512
+)
+
+// parseShell parses src once per process; the tree is only ever read.
 func parseShell(src string) *shellParse {
+	parseMu.Lock()
+	defer parseMu.Unlock()
+	if p, ok := parseMemo[src]; ok {
+		return p
+	}
+	if len(parseMemo) >= parseLimit {
+		clear(parseMemo)
+	}
 	f, err := syntax.NewParser().Parse(strings.NewReader(src), "")
-	return &shellParse{src: src, file: f, err: err, odd: strings.ContainsAny(src, oddChars)}
+	p := &shellParse{src: src, file: f, err: err, odd: strings.ContainsAny(src, oddChars)}
+	parseMemo[src] = p
+	return p
 }
 
 func rawCommand(ctx *pipeline.PipelineContext) string {
