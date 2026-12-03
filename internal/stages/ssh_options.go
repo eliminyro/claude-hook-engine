@@ -144,10 +144,41 @@ func parseSSHCall(c effCall) *sshCall {
 	return sc
 }
 
+// parseGitSSH reads the ssh program a git call is given: GIT_SSH_COMMAND, GIT_SSH
+// and -c core.sshCommand=... Each value is parsed like an rsync remote shell.
+func parseGitSSH(c effCall) *sshCall {
+	sc := &sshCall{tool: "git"}
+	for _, r := range c.rsh {
+		sc.addOpt(sshOpt{flag: "-e", value: r.val, has: true, dyn: !r.lit})
+	}
+	args := c.argv[1:]
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !a.lit || !strings.HasPrefix(a.val, "-c") {
+			continue
+		}
+		v := a.val[2:]
+		if v == "" {
+			if i+1 >= len(args) {
+				break
+			}
+			i++
+			if !args[i].lit {
+				continue
+			}
+			v = args[i].val
+		}
+		if key, val, _ := strings.Cut(v, "="); strings.EqualFold(key, "core.sshcommand") {
+			sc.addOpt(sshOpt{flag: "-e", value: val, has: true})
+		}
+	}
+	return sc
+}
+
 // addOpt records an option and parses an rsync remote shell as an ssh call.
 func (sc *sshCall) addOpt(o sshOpt) {
 	sc.opts = append(sc.opts, o)
-	if sc.tool != "rsync" || (o.flag != "-e" && o.flag != "--rsh") {
+	if (sc.tool != "rsync" && sc.tool != "git") || (o.flag != "-e" && o.flag != "--rsh") {
 		return
 	}
 	if o.dyn {
@@ -255,13 +286,16 @@ func (sc *sshCall) hostRefs() (refs []hostRef, unknown bool) {
 		}
 		return []hostRef{r}, false
 	}
-	for _, w := range sc.operands {
+	for i, w := range sc.operands {
 		if !w.lit {
 			unknown = true
 			continue
 		}
 		if r, ok := remoteOperand(w.val); ok {
 			refs = append(refs, r)
+		} else if sc.tool == "sftp" && i == 0 {
+			// sftp takes a bare host as its first operand
+			refs = append(refs, destHost(w.val))
 		}
 	}
 	return refs, unknown

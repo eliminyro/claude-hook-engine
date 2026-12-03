@@ -183,7 +183,8 @@
       "tool": "Bash",
       "description": "ssh, scp or rsync whose destination is this Mac (any -o HostName option is denied too) (home-mac, localhost, 127.*, ::1) runs a local command outside the rules; remote commands that mention localhost are not matched",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(?i)(^|[;&|(]\\s*|sshpass\\s+(-\\S+\\s+\\S+\\s+)*)ssh\\s+((-o\\s*\\S+|-[pilFJ]\\s+\\S+|-[A-Za-z]\\S*)\\s+)*([a-z_][a-z0-9_.-]*@)?(home-mac(\\.[a-z0-9.-]+)?|localhost|127\\.\\d+\\.\\d+\\.\\d+|::1|\\[::1\\]|eliminyros-macbook-pro(\\.[a-z0-9.-]+)?|mac\\.mac\\.eliminyro\\.me)(\\s|$)", "(?i)(^|[;&|(]\\s*)(scp|rsync)\\s[^;&|]*(^|\\s)([a-z_][a-z0-9_.-]*@)?(home-mac(\\.[a-z0-9.-]+)?|localhost|127\\.\\d+\\.\\d+\\.\\d+|::1|\\[::1\\]|eliminyros-macbook-pro(\\.[a-z0-9.-]+)?|mac\\.mac\\.eliminyro\\.me):", "(?i)(^|[\\s;&|('\\\"/]|sshpass\\s+(-\\S+\\s+\\S+\\s+)*)(ssh|scp|sftp|rsync)\\s([^;&|]*\\s)?-[\\\\'\\\"]*o[\\\\'\\\"]*[=\\s]*[\\\\'\\\"]*(h[\\\\'\\\"]*o[\\\\'\\\"]*s[\\\\'\\\"]*t[\\\\'\\\"]*n[\\\\'\\\"]*a[\\\\'\\\"]*m[\\\\'\\\"]*e|p[\\\\'\\\"]*r[\\\\'\\\"]*o[\\\\'\\\"]*x[\\\\'\\\"]*y[\\\\'\\\"]*j[\\\\'\\\"]*u[\\\\'\\\"]*m[\\\\'\\\"]*p)", "(?i)(^|[\\s;&|('\\\"/]|sshpass\\s+(-\\S+\\s+\\S+\\s+)*)(ssh|scp|sftp)\\s([^;&|]*\\s)?-[\\\\'\\\"]*J"]},
+        {"stage": "ssh-target", "with": {"scope": "any", "match": ["self-host", "redirect-option"],
+          "self_hosts": ["@self_hosts"], "loopback": true, "redirect_keys": ["hostname", "proxyjump"]}},
         {"stage": "deny", "message": "ssh to this machine runs a local command outside the rules. Run the command directly."}
       ]
     },
@@ -192,9 +193,9 @@
       "tool": "Bash",
       "description": "Block ssh/scp -o options that execute arbitrary code (ProxyCommand/LocalCommand/PermitLocalCommand). Denylist — the only -o options that run code.",
       "pipeline": [
-        { "stage": "command-regex", "patterns": ["(^|[\\s;&|'\"(/])(ssh|scp|sftp|rsync|sshpass)(\\s|$)"] },
-        { "stage": "command-regex", "patterns": ["(?i)(p[\\\\'\\\"]*r[\\\\'\\\"]*o[\\\\'\\\"]*x[\\\\'\\\"]*y[\\\\'\\\"]*c[\\\\'\\\"]*o[\\\\'\\\"]*m[\\\\'\\\"]*m[\\\\'\\\"]*a[\\\\'\\\"]*n[\\\\'\\\"]*d|l[\\\\'\\\"]*o[\\\\'\\\"]*c[\\\\'\\\"]*a[\\\\'\\\"]*l[\\\\'\\\"]*c[\\\\'\\\"]*o[\\\\'\\\"]*m[\\\\'\\\"]*m[\\\\'\\\"]*a[\\\\'\\\"]*n[\\\\'\\\"]*d)"] },
-        { "stage": "deny", "message": "ssh -o ProxyCommand/LocalCommand/PermitLocalCommand can execute arbitrary code and is blocked. Remove the option." }
+        {"stage": "ssh-target", "with": {"scope": "any", "match": ["exec-option"],
+          "exec_keys": ["proxycommand", "localcommand", "permitlocalcommand"]}},
+        { "stage": "deny", "message": "Blocked: this ssh/scp/rsync option runs a local program (proxy/local command, remote-shell override, scp/sftp program flag)." }
       ]
     },
     {
@@ -619,7 +620,7 @@
       "tool": "Bash",
       "description": "ssh, scp, sftp or rsync with -F <file> (a config can point anywhere), or any -o value containing $ or a backtick (the option name cannot be checked), asks; also matches inside rsync -e quotes",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[\\s;&|('\\\"/]|sshpass\\s+(-\\S+\\s+\\S+\\s+)*)(ssh|scp|sftp)\\s+((-o[=\\s]*\\S+|-[pilJP]\\s+\\S+|-[A-EG-Za-z0-9]\\S*)\\s+)*-F", "(^|[\\s;&|('\\\"/]|sshpass\\s+(-\\S+\\s+\\S+\\s+)*)(ssh|scp|sftp|rsync)\\s([^;&|]*\\s)?-[\\\\'\\\"]*o[\\\\'\\\"]*[=\\s]*(?:[^\\s;&|$`'\\\"]|'[^']*'|\\\"[^\\\"$`]*\\\")*(?:[$`]|\\\"[^\\\"$`]*[$`])"]},
+        {"stage": "ssh-target", "with": {"scope": "any", "match": ["config-file", "dynamic-option"]}},
         {"stage": "ask", "message": "ssh config file or expanded -o option: the target cannot be checked."}
       ]
     },

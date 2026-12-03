@@ -211,8 +211,10 @@ func (s *singleCallStage) mainCall(st *syntax.Stmt) (effCall, bool) {
 		return effCall{}, false
 	}
 	var rsh []word
+	var rshVars []string
 	for _, a := range c.Assigns {
-		if a.Name.Value == "RSYNC_RSH" {
+		if isRshVar(a.Name.Value) {
+			rshVars = append(rshVars, a.Name.Value)
 			v := ""
 			if a.Value != nil {
 				v = newWord(a.Value).val
@@ -220,7 +222,7 @@ func (s *singleCallStage) mainCall(st *syntax.Stmt) (effCall, bool) {
 			rsh = append(rsh, synthetic(v))
 		}
 	}
-	return effCall{name: inner[0].name, argv: inner, assigned: append(assigned, wrapAssigned...), rsh: rsh, node: c}, true
+	return effCall{name: inner[0].name, argv: inner, assigned: append(assigned, wrapAssigned...), rsh: rsh, rshVars: rshVars, node: c}, true
 }
 
 func isStderrToStdout(r *syntax.Redirect) bool {
