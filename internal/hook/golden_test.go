@@ -162,10 +162,13 @@ const (
 	rPerUnitDeny    = "a call-scope bounder or leak guard now applies to every call of the chain"
 	rBoundedKubectl = "kubectl get/describe of a named resource or a selector is bounded output"
 	rRmNoAsk        = "deleting outside the places Claude works no longer asks; auto mode judges it"
+	rClaudeConfig   = "Claude Code settings, CLAUDE.md, context and plugins are editable; only hooks/ and secret skills ask"
 	rTemplate       = "template rewrite: every call without a template needs an allow of its own"
 )
 
 var intendedChanges = []intendedChange{
+	chg("/tmp", "cd /tmp && cp a ~/.claude/settings.json", "ask", "none", rClaudeConfig),
+	chg("/tmp", "curl -s -o ~/.claude/settings.json https://example.com/x", "ask", "none", rClaudeConfig),
 	chg("/tmp", "docker --context flatbox ps\necho hi", "none", "allow", rNeutralEcho),
 	chg("/tmp", "vault kv put secret/x a=b\necho hi", "none", "allow", rNeutralEcho),
 	chg("/tmp", "kubectl --context gke_a11s-dev_x delete pod p\necho hi", "none", "allow", rNeutralEcho),
