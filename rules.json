@@ -612,7 +612,17 @@
       "tool": "Bash",
       "description": "Operations that cannot be undone ask, also inside ssh and docker exec quotes: zfs/zpool destroy, wipefs, mkfs, sgdisk --zap*, dd of=/dev/, drop database, docker volume rm, vault kv metadata delete|destroy (kv put|patch|delete|undelete stay allowed), kubectl delete namespace, terraform destroy|apply, DNS deletes, repo/release/tag deletion",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["\\bz(fs|pool)\\s+destroy\\b", "\\bwipefs\\b", "\\bmkfs(\\.[a-z0-9]+)?\\b", "\\bsgdisk\\s[^;&|]*--zap", "\\bdd\\s[^;&|]*\\bof=/dev/", "(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+table)\\b", "docker[^;&|]*\\s(volume\\s+(rm|prune)|system\\s+prune[^;&|]*--volumes)", "vault\\s+kv\\s+(metadata\\s+delete|destroy)\\b", "(?i)kubectl\\s[^;&|]*\\sdelete\\s+(-\\S+\\s+)*([a-z.]+,)*(ns|namespaces?|crds?|customresourcedefinitions?|nodes?|pvs?|persistentvolumes?)(\\.[a-z0-9.]+)?(,[a-z.]*)*(\\s|/|$)", "kubectl\\s[^;&|]*\\sdelete\\b[^;&|]*\\s(-f|-k|--filename|--kustomize)(\\s|=|[^\\s-])", "\\b(terraform|tofu)\\s+(destroy|apply)\\b", "skill\\s+cf-dns\\s+delete", "gh\\s+(repo\\s+(delete|archive)|release\\s+delete|api\\s[^;&|]*-X\\s*DELETE)", "git\\s+push\\s[^;&|]*(--delete\\s+\\S+|:refs/tags/)"]},
+        {"stage": "command-regex", "patterns": ["\\bz(fs|pool)\\s+destroy\\b", "\\bwipefs\\b", "\\bmkfs(\\.[a-z0-9]+)?\\b", "\\bsgdisk\\s[^;&|]*--zap", "\\bdd\\s[^;&|]*\\bof=/dev/", "docker[^;&|]*\\s(volume\\s+(rm|prune)|system\\s+prune[^;&|]*--volumes)", "vault\\s+kv\\s+(metadata\\s+delete|destroy)\\b", "(?i)kubectl\\s[^;&|]*\\sdelete\\s+(-\\S+\\s+)*([a-z.]+,)*(ns|namespaces?|crds?|customresourcedefinitions?|nodes?|pvs?|persistentvolumes?)(\\.[a-z0-9.]+)?(,[a-z.]*)*(\\s|/|$)", "kubectl\\s[^;&|]*\\sdelete\\b[^;&|]*\\s(-f|-k|--filename|--kustomize)(\\s|=|[^\\s-])", "\\b(terraform|tofu)\\s+(destroy|apply)\\b", "skill\\s+cf-dns\\s+delete", "gh\\s+(repo\\s+(delete|archive)|release\\s+delete|api\\s[^;&|]*-X\\s*DELETE)", "git\\s+push\\s[^;&|]*(--delete\\s+\\S+|:refs/tags/)"]},
+        {"stage": "ask", "message": "This cannot be undone on the remote side."}
+      ]
+    },
+    {
+      "id": "irreversible-sql-ask",
+      "tool": "Bash",
+      "description": "DROP DATABASE|SCHEMA|TABLE or TRUNCATE TABLE ask only when the command also runs an SQL client, so searching code for these words does not",
+      "pipeline": [
+        {"stage": "command-regex", "patterns": ["(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+table)\\b"]},
+        {"stage": "command-regex", "patterns": ["\\b(psql|pgcli|usql|mysql|mariadb|sqlite3|clickhouse(-client)?|cockroach|duckdb)\\b"]},
         {"stage": "ask", "message": "This cannot be undone on the remote side."}
       ]
     },
