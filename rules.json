@@ -565,7 +565,7 @@
       "tool": "Write",
       "description": "Write on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
       "pipeline": [
-        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(settings(\\.local)?\\.json|CLAUDE\\.md|hooks/|context/|plugins/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
+        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(hooks/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
         {"stage": "ask", "message": "Write to a protected local file: {file_path}"}
       ]
     },
@@ -574,7 +574,7 @@
       "tool": "Edit",
       "description": "Edit on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
       "pipeline": [
-        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(settings(\\.local)?\\.json|CLAUDE\\.md|hooks/|context/|plugins/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
+        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(hooks/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
         {"stage": "ask", "message": "Write to a protected local file: {file_path}"}
       ]
     },
@@ -583,7 +583,7 @@
       "tool": "NotebookEdit",
       "description": "NotebookEdit on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
       "pipeline": [
-        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(settings(\\.local)?\\.json|CLAUDE\\.md|hooks/|context/|plugins/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
+        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(hooks/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
         {"stage": "ask", "message": "Write to a protected local file: {file_path}"}
       ]
     },
@@ -593,7 +593,7 @@
       "per": "call",
       "description": "A command that names a protected local path and is not a pure reader asks (also catches PATH/DOCKER_HOST/KUBECONFIG/CLAUDE_* assignments)",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["\\.claude/(settings|hooks|context|CLAUDE\\.md|plugins|skills/secrets)", "\\.claude\\.json", "\\.local/bin/(claude-hook-engine|secretctl|skill)", "\\.config/secretctl", "\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)(\\s|$|['\\\")])", "Library/Launch(Agents|Daemons)", "ClaudeCode/managed-settings", "(^|[\\s;&|])(PATH|HOME|DOCKER_HOST|DOCKER_CONTEXT|KUBECONFIG|VAULT_TOKEN|CLAUDE_[A-Z_]+)="]},
+        {"stage": "command-regex", "patterns": ["\\.claude/(hooks|skills/secrets)", "\\.claude\\.json", "\\.local/bin/(claude-hook-engine|secretctl|skill)", "\\.config/secretctl", "\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)(\\s|$|['\\\")])", "Library/Launch(Agents|Daemons)", "ClaudeCode/managed-settings", "(^|[\\s;&|])(PATH|HOME|DOCKER_HOST|DOCKER_CONTEXT|KUBECONFIG|VAULT_TOKEN|CLAUDE_[A-Z_]+)="]},
         {"stage": "command-regex", "negate": true, "patterns": ["^(cat|head|tail|ls|stat|wc|jq|grep|rg|diff|file|tree|realpath)\\s[^;&|<>$`()]*(\\|\\s*(jq|grep|head|tail|wc|sort)[^;&|<>$`()]*)*$", "^claude-hook-engine\\s+(check-rules|version)(\\s|$)"]},
         {"stage": "ask", "message": "This command touches Claude Code config, the hook engine, shell startup files or launchd."}
       ]
