@@ -43,7 +43,7 @@ var (
 		"dash": true, "ksh": true, "env": true, "command": true, "builtin": true, "nohup": true, "nice": true, "exec": true,
 		"time": true, "timeout": true, "noglob": true, "alias": true, "nocorrect": true, "-": true, "trap": true,
 		"caffeinate": true, "arch": true, "stdbuf": true, "watch": true, "parallel": true, "script": true,
-		"unbuffer": true, "ionice": true}
+		"unbuffer": true, "ionice": true, "busybox": true, "toybox": true}
 	rmExecTools = map[string]bool{"docker": true, "podman": true, "kubectl": true}
 	rmShells    = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 	rmWrappedRe = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(rm|unlink|rmdir|shred|find)($|[^A-Za-z0-9_-])|-(delete|exec|execdir|ok|okdir)\b`)

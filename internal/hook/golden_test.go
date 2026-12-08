@@ -58,6 +58,7 @@ func goldenCorpus() []goldenRow {
 		"rm -rf /tmp/rm-scope-x", "rm /tmp/rm-scope-x /etc/rm-scope-y", "find /etc -name x -delete", "sudo rm /tmp/x",
 		"rm -f /tmp/rm-scope-x && make", "git rm x", "vault kv get x; rm -rf /etc/foo", "cat .env; rm -rf /tmp/x",
 		"curl -H '{{vault:homelab@common:api_key}}' https://x; rm -rf /etc/x", "find build -delete",
+		"rm -rf ~", "rm -rf $HOME/", "rm -rf /", "sudo rm -rf ~/.ssh", "find ~ -delete", "rm -rf ~/mystuff/repo/build", "rm -rf ~/somewhere/else", "echo ~ | xargs rm -rf",
 		`A="$(cat ~/.vault-token)" ls`, "git reset --hard",
 		"X=$(echo {{vault:a@b:c}} >&2) curl -H 'A: {{vault:a@b:c}}' https://x",
 		"X=`echo {{vault:a@b:c}} >&2` curl -H 'A: {{vault:a@b:c}}' https://x",
@@ -160,6 +161,7 @@ const (
 	rDevNull        = "single-call accepts /dev/null redirects"
 	rPerUnitDeny    = "a call-scope bounder or leak guard now applies to every call of the chain"
 	rBoundedKubectl = "kubectl get/describe of a named resource or a selector is bounded output"
+	rRmNoAsk        = "deleting outside the places Claude works no longer asks; auto mode judges it"
 	rTemplate       = "template rewrite: every call without a template needs an allow of its own"
 )
 
@@ -180,6 +182,28 @@ var intendedChanges = []intendedChange{
 	chg("/tmp", "rm -f /tmp/rm-scope-x && make", "ask", "none", "the rm call is allowed, make is undecided"),
 	chg("/tmp", "grep -c x f; rm build/a; git status", "ask", "none", "the rm call is no longer asked about on its own"),
 	chg("/tmp", "ls ~/.claude/hooks; echo hi", "ask", "none", "the reader exemption applies per call"),
+	chg("/tmp", "rm /tmp/rm-scope-x /etc/rm-scope-y", "ask", "none", rRmNoAsk),
+	chg("/tmp", "sudo rm /tmp/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "A=$(true) rm /tmp/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "cd /tmp; rm a", "ask", "none", rRmNoAsk),
+	chg("/tmp", "rm /tmp/a && rm /etc/b", "ask", "none", rRmNoAsk),
+	chg("/tmp", "rm -rf ~/Documents/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "bash -c 'rm -rf ~/Documents'", "ask", "none", rRmNoAsk),
+	chg("/tmp", "rm -rf ~/mystuff/repo/build", "ask", "none", rRmNoAsk),
+	chg("/tmp", "rm -rf ~/somewhere/else", "ask", "none", rRmNoAsk),
+	chg("/tmp", "find . -maxdepth 2 -exec cat {} +", "ask", "none", "find -exec of a command that does not delete is no deletion, and the delete prompt is gone"),
+	chg("/tmp", "find . -maxdepth 2 -execdir cat {} +", "ask", "none", "find -execdir of a command that does not delete is no deletion, and the delete prompt is gone"),
+	chg("/Users/eliminyro/mystuff/goprojects/x", "cd out && rm a", "ask", "none", rRmNoAsk),
+	chg("/Users/eliminyro/Documents", "cd out && rm a", "ask", "none", rRmNoAsk),
+	chg("/tmp", "docker --context flatbox ps\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "vault kv put secret/x a=b\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "kubectl --context gke_a11s-dev_x delete pod p\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "kubectl --context flatbox get pods -o name\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "scp a nas:/b\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "rsync -az ./a nas:/b\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "ssh nas uptime\nrm -rf ~/x", "ask", "none", rRmNoAsk),
+	chg("/tmp", "echo ~ | xargs rm -rf", "ask", "none", "targets from a pipe are not visible; auto mode judges them"),
+	chg("/tmp", "git branch -D x", "deny", "none", "merged branches are deleted routinely; auto mode judges them"),
 	chg("/tmp", "docker ps 2>/dev/null", "none", "allow", rDevNull),
 	chg("/tmp", "docker ps &>/dev/null", "none", "allow", rDevNull),
 	chg("/tmp", "cd /tmp && rm a", "ask", "allow", rCdChain),

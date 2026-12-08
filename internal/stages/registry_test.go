@@ -15,7 +15,7 @@ func TestRegistryKnownStages(t *testing.T) {
 		"allow", "deny", "ask", "redirect", "redirect-if",
 		"rewrite-exec",
 		"head-tail", "truncate-smart", "summarize-json",
-		"summarize-table", "extract-error", "rm-scope", "rm-scope-safe", "parses", "unknown-wrapper",
+		"summarize-table", "extract-error", "rm-scope", "rm-scope-safe", "rm-vital", "parses", "unknown-wrapper",
 	}
 
 	for _, name := range known {
