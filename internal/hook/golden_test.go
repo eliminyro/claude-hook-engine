@@ -154,12 +154,13 @@ func chg(cwd, command, old, new, reason string) intendedChange {
 }
 
 const (
-	rNeutralEcho = "echo of static text is a neutral unit, so the other call alone decides"
-	rEachUnit    = "each call of the chain is judged by its own rule"
-	rCdChain     = "cd <dir> && rest: cd is neutral and rest runs in <dir>"
-	rDevNull     = "single-call accepts /dev/null redirects"
-	rPerUnitDeny = "a call-scope bounder or leak guard now applies to every call of the chain"
-	rTemplate    = "template rewrite: every call without a template needs an allow of its own"
+	rNeutralEcho    = "echo of static text is a neutral unit, so the other call alone decides"
+	rEachUnit       = "each call of the chain is judged by its own rule"
+	rCdChain        = "cd <dir> && rest: cd is neutral and rest runs in <dir>"
+	rDevNull        = "single-call accepts /dev/null redirects"
+	rPerUnitDeny    = "a call-scope bounder or leak guard now applies to every call of the chain"
+	rBoundedKubectl = "kubectl get/describe of a named resource or a selector is bounded output"
+	rTemplate       = "template rewrite: every call without a template needs an allow of its own"
 )
 
 var intendedChanges = []intendedChange{
@@ -189,6 +190,17 @@ var intendedChanges = []intendedChange{
 	chg("/Users/eliminyro/Documents", "cd /tmp && rm a", "ask", "allow", rCdChain),
 	chg("/tmp", "cat <<x; cat big\nhi\nx", "none", "deny", rPerUnitDeny),
 	chg("/tmp", "ls; kubectl get pods", "none", "deny", rPerUnitDeny),
+	chg("/tmp", "kubectl --context x describe pod foo", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl get pods # -o json", "allow", "deny", "an unquoted shell comment could hide output bounders, so it is denied"),
+	chg("/tmp", "kubectl --context x get pods -lapp=x", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get pod foo", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get pod/foo", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x -n ns get pod foo", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get -n ns pod foo", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get pod -n ns foo", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get pods -l app=x", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get pods --selector=app=x -A", "deny", "allow", rBoundedKubectl),
+	chg("/tmp", "kubectl --context x get pods --field-selector status.phase=Running", "deny", "allow", rBoundedKubectl),
 	chg("/tmp", "grep -r x .; ls | head", "none", "deny", rPerUnitDeny),
 	chg("/tmp", "curl -H '"+gTok+"' u; echo '"+gTok+"'", "ask", "deny", rPerUnitDeny),
 	withRewrite(chg("/tmp", "curl -H '"+gTok+"' https://x.a11s.dev/; make", "allow", "ask", rTemplate)),
