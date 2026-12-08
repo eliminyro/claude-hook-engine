@@ -713,6 +713,7 @@ var zonePermissionRows = []struct{ command, want string }{
 	{"docker context use default", "ask"},
 	{"ssh nas 'sudo zfs destroy -r tank/media'", "ask"},
 	{"ssh nas 'docker exec db psql -c \"drop database app\"'", "ask"},
+	{"grep -m5 -nE \"DROP SCHEMA|truncate table\" internal/db/migrate.go", ""},
 	{"docker --context nas volume rm v", "ask"},
 	{"docker --context nas system prune -af --volumes", "ask"},
 	{"vault kv metadata delete homelab/common", "ask"},

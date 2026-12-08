@@ -164,9 +164,11 @@ const (
 	rRmNoAsk        = "deleting outside the places Claude works no longer asks; auto mode judges it"
 	rClaudeConfig   = "Claude Code settings, CLAUDE.md, context and plugins are editable; only hooks/ and secret skills ask"
 	rTemplate       = "template rewrite: every call without a template needs an allow of its own"
+	rSQLNeedsClient = "DROP/TRUNCATE SQL asks only when the command also runs an SQL client"
 )
 
 var intendedChanges = []intendedChange{
+	chg("/tmp", "grep -m5 -nE \"DROP SCHEMA|truncate table\" internal/db/migrate.go", "ask", "none", rSQLNeedsClient),
 	chg("/tmp", "cd /tmp && cp a ~/.claude/settings.json", "ask", "none", rClaudeConfig),
 	chg("/tmp", "curl -s -o ~/.claude/settings.json https://example.com/x", "ask", "none", rClaudeConfig),
 	chg("/tmp", "docker --context flatbox ps\necho hi", "none", "allow", rNeutralEcho),
