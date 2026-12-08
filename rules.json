@@ -181,7 +181,7 @@
     {
       "id": "self-ssh-deny",
       "tool": "Bash",
-      "description": "ssh, scp or rsync whose destination is this Mac (any -o HostName option is denied too) (home-mac, localhost, 127.*, ::1) runs a local command outside the rules; remote commands that mention localhost are not matched",
+      "description": "ssh, scp or rsync whose destination is this machine (any -o HostName option is denied too) (home-mac, localhost, 127.*, ::1) runs a local command outside the rules; remote commands that mention localhost are not matched",
       "pipeline": [
         {"stage": "ssh-target", "with": {"scope": "any", "match": ["self-host", "redirect-option"],
           "self_hosts": ["@self_hosts"], "loopback": true, "redirect_keys": ["hostname", "proxyjump"]}},
@@ -201,7 +201,7 @@
     {
       "id": "local-docker-engine-deny",
       "tool": "Bash",
-      "description": "This Mac has no local docker engine (context default is an empty socket): docker, podman and nerdctl aimed at default, desktop-linux, colima or orbstack, a unix:// host, or DOCKER_HOST/DOCKER_CONTEXT set to them are denied",
+      "description": "This machine has no local docker engine (context default is an empty socket): docker, podman and nerdctl aimed at default, desktop-linux, colima or orbstack, a unix:// host, or DOCKER_HOST/DOCKER_CONTEXT set to them are denied",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["(^|[\\s;&|(])(docker|podman|nerdctl)\\s+(--?[A-Za-z-]+(=\\S+|\\s+[^-\\s]\\S*)?\\s+)*(--context|-c)(\\s+|=)['\\\"]?(default|desktop-linux|colima\\S*|orbstack)['\\\"]?(\\s|$)", "(^|[\\s;&|(])(docker|podman|nerdctl)\\s+(--?[A-Za-z-]+(=\\S+|\\s+[^-\\s]\\S*)?\\s+)*(-H|--host)(\\s+|=)['\\\"]?unix:", "(^|[\\s;&|(])DOCKER_(HOST=['\\\"]?unix:|CONTEXT=['\\\"]?(default|desktop-linux|colima\\S*|orbstack))"]},
         {"stage": "deny", "message": "No local docker engine on this machine; use a homelab context"}
@@ -505,15 +505,27 @@
       ]
     },
     {
+      "id": "kubectl-comment-deny",
+      "tool": "Bash",
+      "per": "call",
+      "description": "Deny kubectl get/describe with an unquoted shell comment, which could hide a flag or name from the output checks of kubectl-unfiltered",
+      "pipeline": [
+        {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
+        {"stage": "command-regex", "patterns": ["^([^'\"]|'[^']*'|\"[^\"]*\")*\\s#"]},
+        {"stage": "deny", "message": "Remove the shell comment from the kubectl command"}
+      ]
+    },
+    {
       "id": "kubectl-unfiltered",
       "tool": "Bash",
       "per": "call",
-      "description": "Require bounded output for kubectl get/describe (a pipe or -o json|yaml|name|wide|jsonpath|custom-columns|go-template), with --context and -n in any order",
+      "description": "Require bounded output for kubectl get/describe (a pipe, -o json|yaml|name|wide|jsonpath|custom-columns|go-template, a named resource, or a label/field selector), with --context and -n in any order",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
         {"stage": "has-pipe", "negate": true},
         {"stage": "command-regex", "negate": true, "patterns": ["\\s(-o|--output)(\\s+|=|)(json|yaml|name|wide|jsonpath|custom-columns|go-template)"]},
-        {"stage": "deny", "message": "Use -o json | jq, -o name or pipe output to filter kubectl results"}
+        {"stage": "command-regex", "negate": true, "patterns": ["\\s(-l|--selector|--field-selector)(=|\\s+)?[^-=\\s<>&|;#\"'\\\\$(`]","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`/]*/[^\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`]*(\\s|$)","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*(\\s|$)"]},
+        {"stage": "deny", "message": "Use -o json | jq, -o name or pipe output to filter kubectl results, or name one resource (get <type> <name>) or use -l/--field-selector"}
       ]
     },
     {
@@ -590,10 +602,10 @@
     {
       "id": "local-system-ask",
       "tool": "Bash",
-      "description": "Privileged or system-state commands on this Mac ask (sudo is stripped by the parser, so it is matched by regex)",
+      "description": "Privileged or system-state commands on this machine ask (sudo is stripped by the parser, so it is matched by regex)",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["(^|[;&|(]\\s*)(launchctl|crontab|defaults|osascript|csrutil|spctl|tccutil|networksetup|scutil|pmset|dscl|colima|limactl|multipass|security)(\\s|$)"]},
-        {"stage": "ask", "message": "Changes or scripts this Mac's system state."}
+        {"stage": "ask", "message": "Changes or scripts this machine's system state."}
       ]
     },
     {
@@ -617,10 +629,10 @@
     {
       "id": "local-engine-install-ask",
       "tool": "Bash",
-      "description": "Installing or starting a local container engine (colima, docker, docker-desktop, orbstack, lima, podman; brew formula or cask, open -a Docker|OrbStack) asks, since this Mac has none",
+      "description": "Installing or starting a local container engine (colima, docker, docker-desktop, orbstack, lima, podman; brew formula or cask, open -a Docker|OrbStack) asks, since this machine has none",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["(^|[\\s;&|(])brew\\s+(install|reinstall)\\s+([^;&|]*\\s)?(colima|docker|docker-desktop|orbstack|lima|podman|podman-desktop)(\\s|$)", "(?i)(^|[\\s;&|(])open\\s+([^;&|]*\\s)?-a\\s*['\\\"]?(docker|orbstack)"]},
-        {"stage": "ask", "message": "Installs or starts a local container engine; this Mac has none."}
+        {"stage": "ask", "message": "Installs or starts a local container engine; this machine has none."}
       ]
     },
     {
@@ -655,7 +667,7 @@
     {
       "id": "docker-cp-outside-ask",
       "tool": "Bash",
-      "description": "docker cp on any engine writes a file on this Mac: a destination outside ~/mystuff and temp dirs asks",
+      "description": "docker cp on any engine writes a file on this machine: a destination outside ~/mystuff and temp dirs asks",
       "pipeline": [
         {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [{"call": ["docker cp", "docker container cp", "podman cp", "podman container cp", "nerdctl cp", "nerdctl container cp"], "rooted_words": true}]}},
         {"stage": "ask", "message": "docker cp touches a path outside ~/mystuff and temp dirs."}
@@ -855,7 +867,7 @@
       "id": "ssh-allow-known-hosts",
       "tool": "Bash",
       "per": "call",
-      "description": "Allow one ssh, scp or rsync call to a homelab host (nas, ovh, flatbox, stick, opn, claude-dev). Only listed flags and -o keys pass; a pull must land inside ~/mystuff or a temp dir, resolved against the working directory. This Mac and work machines are not listed",
+      "description": "Allow one ssh, scp or rsync call to a homelab host (nas, ovh, flatbox, stick, opn, claude-dev). Only listed flags and -o keys pass; a pull must land inside ~/mystuff or a temp dir, resolved against the working directory. This machine and work machines are not listed",
       "pipeline": [
         {"stage": "single-call", "with": {"filters": ["@read_filters"], "stderr_to_stdout": true}},
         {"stage": "ssh-target", "with": {"match": ["allowed"],

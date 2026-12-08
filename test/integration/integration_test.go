@@ -185,7 +185,7 @@ func TestIntegrationPreKubectlGetPipedAllowed(t *testing.T) {
 }
 
 func TestIntegrationPreKubectlDescribeUnfiltered(t *testing.T) {
-	input := `{"tool_name":"Bash","tool_input":{"command":"kubectl describe node gke-jw-pool-1"}}`
+	input := `{"tool_name":"Bash","tool_input":{"command":"kubectl describe nodes -n a11s"}}`
 	output, err := runPreWithRules(input, productionRulesPath())
 	if err != nil {
 		t.Fatal(err)
