@@ -3,7 +3,9 @@ package stages
 import (
 	"bytes"
 	"os"
+	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,6 +17,10 @@ type Unit struct {
 	Text    string // what call-scope rules read
 	Cwd     string // working directory the unit runs in, "" when unknown
 	Neutral bool   // casts no vote on an allow: cd, true, tests, echo of static text
+	// Dirs are the literal directories the unit may run in after a cd or pushd, when Cwd is unknown;
+	// DirsOpen: some earlier cd target is not literal.
+	Dirs     []string
+	DirsOpen bool
 }
 
 // UnitSplit is a command cut into units.
@@ -49,9 +55,70 @@ type splitter struct {
 }
 
 type walkEnv struct {
-	cwd   string
-	sawCd bool
-	depth int
+	cwd      string
+	sawCd    bool
+	depth    int
+	dirs     []string
+	dirsOpen bool
+}
+
+const maxDirs = 16
+
+// cdTo records a literal cd or pushd target; the directory before the first cd stays a candidate, since cd can
+// fail. Past maxDirs candidates it stops tracking and the working directory counts as unknown.
+func (e *walkEnv) cdTo(dir string) {
+	if e.dirsOpen {
+		return
+	}
+	bases := e.dirs
+	if len(bases) == 0 && path.IsAbs(e.cwd) {
+		bases = []string{e.cwd}
+	}
+	out := slices.Clone(bases)
+	add := func(d string) {
+		if !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	switch {
+	case path.IsAbs(dir):
+		add(path.Clean(dir))
+	case len(bases) == 0:
+		e.dirsOpen = true
+	default:
+		for _, b := range bases {
+			add(path.Join(b, dir))
+		}
+	}
+	if len(out) > maxDirs {
+		e.dirsOpen = true
+	}
+	e.dirs = out
+	if e.dirsOpen {
+		e.dirs = nil
+	}
+}
+
+// noteCd records the target of a cd, pushd or popd call.
+func (s *splitter) noteCd(name string, argv []word, env *walkEnv) {
+	if name == "popd" || len(argv) > 2 || (len(argv) == 1 && name == "pushd") {
+		env.dirsOpen = true
+		return
+	}
+	if len(argv) == 1 {
+		if s.home == "" {
+			env.dirsOpen = true
+			return
+		}
+		env.cdTo(s.home)
+		return
+	}
+	d, ok := wordText(argv[1], s.home, currentUserHome(s.home))
+	if !ok || d == "" || argv[1].glob || strings.HasPrefix(d, "-") {
+		env.dirsOpen = true
+		return
+	}
+	env.cdTo(d)
 }
 
 // SplitUnits cuts cmd into units, tracking cd in an && chain. The cwd is the literal
@@ -104,7 +171,7 @@ func (s *splitter) emit(st *syntax.Stmt, env *walkEnv, neutral bool) {
 		s.over = true
 		return
 	}
-	s.units = append(s.units, Unit{Text: s.text(st), Cwd: env.cwd, Neutral: neutral})
+	s.units = append(s.units, Unit{Text: s.text(st), Cwd: env.cwd, Neutral: neutral, Dirs: env.dirs, DirsOpen: env.dirsOpen})
 }
 
 func (s *splitter) stmt(st *syntax.Stmt, env *walkEnv) {
@@ -245,6 +312,7 @@ func (s *splitter) call(st *syntax.Stmt, c *syntax.CallExpr, env *walkEnv) {
 	}
 	if dir, ok := staticCd(st, s.home); ok {
 		s.emit(st, env, true)
+		env.cdTo(dir)
 		env.cwd = joinCwd(env.cwd, dir)
 		env.sawCd = true
 		return
@@ -259,6 +327,7 @@ func (s *splitter) call(st *syntax.Stmt, c *syntax.CallExpr, env *walkEnv) {
 	if stateful {
 		s.noAllow = true
 		if name == "cd" || name == "pushd" || name == "popd" {
+			s.noteCd(name, argv, env)
 			env.cwd = ""
 			env.sawCd = true
 		}

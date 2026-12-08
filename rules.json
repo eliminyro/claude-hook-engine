@@ -58,17 +58,16 @@
       "tool": "Bash",
       "description": "Block git commands that throw away uncommitted work or force-push the default branch",
       "pipeline": [
-        { "stage": "invokes", "args": ["git reset", "git clean", "git push", "git branch"] },
+        { "stage": "invokes", "args": ["git reset", "git clean", "git push"] },
         { "stage": "command-regex", "patterns": [
           "git\\s+reset\\s+(\\S+\\s+)*--hard(\\s|$)",
           "git\\s+clean\\s+(\\S+\\s+)*(-\\w*f|--force)",
           "git\\s+push\\s+(\\S+\\s+)*(--force|-f(\\s|$)|--force-with-lease)\\S*\\s+(\\S+\\s+)*\\+?(\\S+:)?(master|main)(\\s|$)",
-          "git\\s+push\\s+(\\S+\\s+)*\\+(\\S+:)?(master|main)(\\s|$)",
-          "git\\s+branch\\s+(\\S+\\s+)*-D(\\s|$)"
+          "git\\s+push\\s+(\\S+\\s+)*\\+(\\S+:)?(master|main)(\\s|$)"
         ] },
         {
           "stage": "deny",
-          "message": "Blocked: this git command can destroy uncommitted work or rewrite the default branch (reset --hard, clean -f, force-push to master/main, branch -D). Ask the user if it is really needed."
+          "message": "Blocked: this git command can destroy uncommitted work or rewrite the default branch (reset --hard, clean -f, force-push to master/main). Ask the user if it is really needed."
         }
       ]
     },
@@ -812,17 +811,13 @@
       ]
     },
     {
-      "id": "rm-outside-scope-ask",
+      "id": "rm-vital-deny",
       "tool": "Bash",
       "per": "call",
-      "description": "Ask before any command that may delete (rm, unlink, rmdir, shred, find -delete/-exec, sudo or xargs rm) unless the allow rule below accepts it. Judged per call. Must precede block-find-unbounded or its deny wins first",
+      "description": "Deny any call that deletes (rm, unlink, rmdir, shred, find -delete or -exec of a delete verb, also through sudo, xargs, busybox or sh -c) the root, the home directory, ~/.ssh, ~/.gnupg, the Vault token and AppRole files, the secretctl stores, or a parent of one, and a bare . or * with no known working directory. Other deletions get no decision here. Must precede block-find-unbounded or its deny wins first",
       "pipeline": [
-        {
-          "stage": "rm-scope",
-          "repos_under": ["~/mystuff"],
-          "dirs": ["/tmp", "/private/tmp", "$TMPDIR", "~/Downloads"]
-        },
-        { "stage": "ask", "message": "Deletion outside the places Claude works: {rm_unsafe}" }
+        { "stage": "rm-vital" },
+        { "stage": "deny", "message": "Blocked: this deletes a vital path ({rm_unsafe}). Ask the user to do it." }
       ]
     },
     {

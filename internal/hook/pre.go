@@ -134,7 +134,8 @@ func decideCalls(ctx *pipeline.PipelineContext, rules []pipeline.RuleExec, norma
 	split := stages.SplitUnits(cmd, cwd)
 	units := split.Units
 	if split.Whole {
-		units = []stages.Unit{{Text: cmd, Cwd: cwd}}
+		// An unsplit command may cd anywhere before a relative target.
+		units = []stages.Unit{{Text: cmd, Cwd: cwd, DirsOpen: true}}
 	}
 	outs := make([]unitOutcome, len(units))
 	for i, u := range units {
@@ -149,7 +150,7 @@ func runUnit(parent *pipeline.PipelineContext, rules []pipeline.RuleExec, normal
 	input["command"] = u.Text
 	uctx := &pipeline.PipelineContext{
 		Event: "pre", ToolName: parent.ToolName, ToolInput: input,
-		Bag:      map[string]any{"cwd": u.Cwd, pipeline.BlankCommandKey: stages.Normalize(stages.BlankHeredocs(u.Text))},
+		Bag:      map[string]any{"cwd": u.Cwd, "cwd_dirs": u.Dirs, "cwd_dirs_open": u.DirsOpen, pipeline.BlankCommandKey: stages.Normalize(stages.BlankHeredocs(u.Text))},
 		Defaults: parent.Defaults, Detection: parent.Detection, Exec: parent.Exec,
 		Result: &pipeline.HookResult{},
 	}
