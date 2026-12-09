@@ -4,8 +4,11 @@ import (
 	"net/netip"
 	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -50,6 +53,169 @@ type sshCall struct {
 	operands  []word // scp, sftp and rsync operands
 	remoteCmd []word // ssh remote command words, not inspected
 	nested    []*sshCall
+	globArg   bool // an unquoted glob that can expand to an option
+	tooMany   bool // an option, destination or operand that expands to too many words
+}
+
+const maxBraceWords = 256
+
+// braceCount estimates how many words a brace expansion yields. Every count
+// saturates at maxBraceWords+1, so nothing overflows.
+func braceCount(parts []syntax.WordPart) int {
+	const sat = maxBraceWords + 1
+	n := 1
+	for _, p := range parts {
+		be, ok := p.(*syntax.BraceExp)
+		if !ok {
+			continue
+		}
+		c := 0
+		if be.Sequence {
+			c = seqCount(be)
+		} else {
+			for _, e := range be.Elems {
+				c = min(c+braceCount(e.Parts), sat)
+			}
+		}
+		n = min(n*min(max(c, 1), sat), sat)
+	}
+	return n
+}
+
+func seqCount(be *syntax.BraceExp) int {
+	const sat = maxBraceWords + 1
+	const lim = 100000
+	if len(be.Elems) < 2 {
+		return sat
+	}
+	v0, v1 := newWord(be.Elems[0]).val, newWord(be.Elems[1]).val
+	from, e1 := strconv.ParseInt(v0, 10, 64)
+	to, e2 := strconv.ParseInt(v1, 10, 64)
+	if e1 != nil || e2 != nil { // mvdan counts the first byte of each end
+		if v0 == "" || v1 == "" {
+			return sat
+		}
+		from, to = int64(v0[0]), int64(v1[0])
+	}
+	if from > lim || from < -lim || to > lim || to < -lim {
+		return sat
+	}
+	step := int64(1)
+	if len(be.Elems) > 2 {
+		st, err := strconv.ParseInt(newWord(be.Elems[2]).val, 10, 64)
+		if err != nil || st > lim || st < -lim || (from < to && st < 0) || (from > to && st > 0) {
+			return sat // mvdan loops or miscounts on these; deny instead of expanding
+		}
+		if st != 0 {
+			step = max(st, -st)
+		}
+	}
+	diff := max(from-to, to-from)
+	return int(min(diff/step+1, sat))
+}
+
+const (
+	maxBraceWordLen = 4096
+	maxOpenBraces   = 64
+)
+
+// bigBraceWord reports a word with braces whose text is long or has many
+// opening braces; SplitBraces is quadratic on those.
+func bigBraceWord(w word) bool {
+	open := 0
+	for _, p := range w.parts {
+		if l, ok := p.(*syntax.Lit); ok {
+			open += strings.Count(l.Value, "{")
+		}
+	}
+	if open == 0 || len(w.parts) == 0 {
+		return false
+	}
+	span := w.parts[len(w.parts)-1].End().Offset() - w.parts[0].Pos().Offset()
+	return open > maxOpenBraces || span > maxBraceWordLen
+}
+
+// braceExpand returns the words bash would pass after brace expansion. A word
+// that would expand to more than maxBraceWords stays as written, marked many.
+func braceExpand(ws []word) []word {
+	out := make([]word, 0, len(ws))
+	for _, w := range ws {
+		if bigBraceWord(w) {
+			w.many = true
+			out = append(out, w)
+			continue
+		}
+		nw := &syntax.Word{Parts: slices.Clone(w.parts)}
+		if w.parts == nil || !syntax.SplitBraces(nw) {
+			out = append(out, w)
+			continue
+		}
+		if len(out)+braceCount(nw.Parts) > maxBraceWords {
+			w.many = true
+			out = append(out, w)
+			continue
+		}
+		for _, e := range expand.Braces(nw) {
+			out = append(out, newWord(e))
+		}
+	}
+	return out
+}
+
+// globPrefix returns the literal text before the first unquoted * ? or [ of
+// the word, and whether there is one.
+func globPrefix(w word) (string, bool) {
+	var pre strings.Builder
+	for _, p := range w.parts {
+		switch p := p.(type) {
+		case *syntax.Lit:
+			v := p.Value
+			for i := 0; i < len(v); i++ {
+				switch {
+				case v[i] == '\\' && i+1 < len(v):
+					i++
+					pre.WriteByte(v[i])
+				case strings.IndexByte("*?[", v[i]) >= 0:
+					return pre.String(), true
+				default:
+					pre.WriteByte(v[i])
+				}
+			}
+		case *syntax.SglQuoted:
+			pre.WriteString(p.Value)
+		case *syntax.DblQuoted:
+			if v, ok := rmLitParts(p.Parts); ok {
+				pre.WriteString(v)
+			} else {
+				pre.WriteString("x")
+			}
+		}
+	}
+	return "", false
+}
+
+// globLead reports an unquoted glob whose literal text before it is empty or
+// starts with a dash, so the word can expand to an option.
+func globLead(w word) bool {
+	pre, ok := globPrefix(w)
+	return ok && (pre == "" || pre[0] == '-')
+}
+
+// optionGlob reports a glob in an option word that can change the option. An
+// rsync long option's glob after = only changes its value.
+func optionGlob(w word, rsync bool) bool {
+	pre, ok := globPrefix(w)
+	return ok && (!rsync || !strings.HasPrefix(pre, "--") || !strings.Contains(pre, "="))
+}
+
+func hasGlob(w word) bool { _, ok := globPrefix(w); return ok }
+
+func (sc *sshCall) markGlob() { sc.globArg, sc.unknown = true, true }
+
+func (sc *sshCall) use(w word) {
+	if w.many {
+		sc.tooMany, sc.unknown = true, true
+	}
 }
 
 func dynOption(w word) bool {
@@ -63,7 +229,10 @@ func dynOption(w word) bool {
 func parseSSHCall(c effCall) *sshCall {
 	sc := &sshCall{tool: c.name}
 	t := sshTools[c.name]
-	args := c.argv[1:]
+	args := braceExpand(c.argv[1:])
+	for _, a := range args {
+		sc.use(a)
+	}
 	if c.name == "rsync" {
 		for _, r := range c.rsh {
 			sc.addOpt(sshOpt{flag: "-e", value: r.val, has: true, dyn: !r.lit})
@@ -80,13 +249,26 @@ func parseSSHCall(c effCall) *sshCall {
 		if !isOpt {
 			if c.name == "ssh" {
 				if !sc.hasDest {
+					if globLead(a) {
+						sc.markGlob()
+					}
 					sc.dest, sc.hasDest = a, true
 					continue
+				}
+				if globLead(a) {
+					sc.markGlob()
 				}
 				sc.remoteCmd = args[i:]
 				return sc
 			}
+			if globLead(a) {
+				sc.markGlob()
+			}
 			sc.operands = append(sc.operands, a)
+			continue
+		}
+		if optionGlob(a, c.name == "rsync") {
+			sc.markGlob()
 			continue
 		}
 		v := a.val
@@ -106,6 +288,8 @@ func parseSSHCall(c effCall) *sshCall {
 				o.has = true
 				if i >= len(args) {
 					sc.unknown = true
+				} else if globLead(args[i]) {
+					sc.markGlob()
 				} else if args[i].lit {
 					o.value = args[i].val
 				} else {
@@ -131,6 +315,8 @@ func parseSSHCall(c effCall) *sshCall {
 				switch {
 				case i >= len(args):
 					sc.unknown = true
+				case globLead(args[i]) || (ch == 'o' && hasGlob(args[i])):
+					sc.markGlob()
 				case args[i].lit:
 					o.value = args[i].val
 				default:
@@ -151,7 +337,10 @@ func parseGitSSH(c effCall) *sshCall {
 	for _, r := range c.rsh {
 		sc.addOpt(sshOpt{flag: "-e", value: r.val, has: true, dyn: !r.lit})
 	}
-	args := c.argv[1:]
+	args := braceExpand(c.argv[1:])
+	for _, a := range args {
+		sc.use(a)
+	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !a.lit || !strings.HasPrefix(a.val, "-c") {

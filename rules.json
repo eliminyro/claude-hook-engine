@@ -180,11 +180,30 @@
     {
       "id": "ssh-block-dangerous-opts",
       "tool": "Bash",
-      "description": "Block ssh/scp -o options that execute arbitrary code (ProxyCommand/LocalCommand/PermitLocalCommand). Denylist — the only -o options that run code.",
+      "description": "Block ssh/scp -o options that execute arbitrary code (ProxyCommand/LocalCommand/PermitLocalCommand), except a ProxyCommand that is only a GCP IAP tunnel (gcloud compute start-iap-tunnel --listen-on-stdin).",
       "pipeline": [
         {"stage": "ssh-target", "with": {"scope": "any", "match": ["exec-option"],
-          "exec_keys": ["proxycommand", "localcommand", "permitlocalcommand"]}},
+          "exec_keys": ["proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand", "include"],
+          "exec_allow": {"proxycommand": ["^gcloud compute start-iap-tunnel [A-Za-z0-9_][A-Za-z0-9_.:@/-]* [0-9]+( --(zone|project)[= ][A-Za-z0-9_][A-Za-z0-9_.:@/-]*)* --listen-on-stdin( --(zone|project)[= ][A-Za-z0-9_][A-Za-z0-9_.:@/-]*)*$"]}}},
         { "stage": "deny", "message": "Blocked: this ssh/scp/rsync option runs a local program (proxy/local command, remote-shell override, scp/sftp program flag)." }
+      ]
+    },
+    {
+      "id": "ssh-block-brace-overflow",
+      "tool": "Bash",
+      "description": "A brace expansion in an ssh/scp/rsync option, destination or operand that yields too many words to check.",
+      "pipeline": [
+        {"stage": "ssh-target", "with": {"scope": "any", "match": ["brace-overflow"]}},
+        {"stage": "deny", "message": "Blocked: this ssh/scp/rsync/git argument expands to too many words (over 256) for the options to be checked."}
+      ]
+    },
+    {
+      "id": "ssh-block-glob-arg",
+      "tool": "Bash",
+      "description": "An unquoted glob at the start of an ssh/scp/rsync argument can expand to an option, so the options cannot be checked.",
+      "pipeline": [
+        {"stage": "ssh-target", "with": {"scope": "any", "match": ["glob-option"]}},
+        {"stage": "deny", "message": "Blocked: an unquoted glob at the start of an argument can expand to an option; write ./*.log instead of *.log."}
       ]
     },
     {
