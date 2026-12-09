@@ -60,7 +60,7 @@ func init() {
 			}
 			res = append(res, re)
 		}
-		return &commandRegexStage{patterns: res, negate: cfg.Negate}, nil
+		return &commandRegexStage{patterns: res, negate: cfg.Negate, raw: cfg.Raw}, nil
 	})
 
 	register("line-count", func(cfg config.StageConfig) (pipeline.Stage, error) {
@@ -441,13 +441,28 @@ func (s *templateLeaksValueStage) Run(ctx *pipeline.PipelineContext) (pipeline.S
 // patterns. Returns Continue when any pattern matches (or none match, if
 // negate is set), else Skip, so it composes with deny. Patterns are
 // unanchored, so they can match at any position, e.g. `(^|/)python3?\b`.
+// Quoted text is blanked first (see maskedTexts) unless raw is set.
 type commandRegexStage struct {
 	patterns []*regexp.Regexp
 	negate   bool
+	raw      bool
+	// outerOnly drops script payload texts; set for positive stages of an allow rule.
+	outerOnly bool
 }
 
 func (s *commandRegexStage) Name() string             { return "command-regex" }
 func (s *commandRegexStage) Type() pipeline.StageType { return pipeline.ClassifierType }
+func (s *commandRegexStage) texts(cmd string) []string {
+	if s.raw {
+		return []string{cmd}
+	}
+	t := maskedTexts(cmd)
+	if s.outerOnly {
+		return t[:1]
+	}
+	return t
+}
+
 func (s *commandRegexStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
 	cmd := ctx.Command()
 	// Assignment values are searched too, except for an allow list (negate), which
@@ -456,10 +471,19 @@ func (s *commandRegexStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageRe
 	if s.negate {
 		assigns = ""
 	}
+	texts := s.texts(cmd)
+	if assigns != "" {
+		texts = append(texts, s.texts(assigns)...)
+	}
 	found := false
 	for _, re := range s.patterns {
-		if re.MatchString(cmd) || (assigns != "" && re.MatchString(assigns)) {
-			found = true
+		for _, t := range texts {
+			if re.MatchString(t) {
+				found = true
+				break
+			}
+		}
+		if found {
 			break
 		}
 	}
