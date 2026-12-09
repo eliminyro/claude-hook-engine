@@ -182,6 +182,7 @@ func validatePer(cfg *Config) error {
 type StageConfig struct {
 	Stage     string   `json:"stage" yaml:"stage"`
 	Negate    bool     `json:"negate,omitempty" yaml:"negate,omitempty"`
+	Raw       bool     `json:"raw,omitempty" yaml:"raw,omitempty"` // command-regex: match quoted text as written
 	Args      []string `json:"args,omitempty" yaml:"args,omitempty"`
 	Message   string   `json:"message,omitempty" yaml:"message,omitempty"`
 	Condition string   `json:"condition,omitempty" yaml:"condition,omitempty"`

@@ -49,7 +49,7 @@
       "tool": "Bash",
       "description": "Block dd to a device, chmod 777 in any flag order, and disk erase or partition tools",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|\\s)dd\\s+.*\\bof=/dev/", "(^|\\s)dd\\s+if=", "(^|\\s)chmod\\s+(-\\S+\\s+)*0?777(\\s|$)", "(^|\\s)diskutil\\s+(erase|partition|apfs\\s+delete)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(^|\\s)dd\\s+.*\\bof=/dev/", "(^|\\s)dd\\s+if=", "(^|\\s)chmod\\s+(-\\S+\\s+)*0?777(\\s|$)", "(^|\\s)diskutil\\s+(erase|partition|apfs\\s+delete)"]},
         {"stage": "deny", "message": "Blocked: destructive command"}
       ]
     },
@@ -69,16 +69,6 @@
           "stage": "deny",
           "message": "Blocked: this git command can destroy uncommitted work or rewrite the default branch (reset --hard, clean -f, force-push to master/main). Ask the user if it is really needed."
         }
-      ]
-    },
-    {
-      "id": "git-discard-file-ask",
-      "tool": "Bash",
-      "description": "Ask before git checkout -- <path> discards a file's uncommitted changes",
-      "pipeline": [
-        { "stage": "invokes", "args": ["git checkout"] },
-        { "stage": "command-regex", "patterns": ["git\\s+checkout\\s+(\\S+\\s+)*--(\\s|$)"] },
-        { "stage": "ask" }
       ]
     },
     {
@@ -106,7 +96,7 @@
       "tool": "Bash",
       "description": "Block shell commands that name local credential stores (Vault login files, SSH private keys, memory token, gh/kube/docker/gcloud credentials, keychains, secretctl cache), run vault login, or glob into them; secretctl and the skills read their AppRole in-process",
       "pipeline": [
-        { "stage": "command-regex", "patterns": [
+        { "stage": "command-regex", "raw": true, "patterns": [
           "vault-approle(-token)?\\.json",
           "\\.vault-token",
           "(^|[\\s;&|(])vault\\s+login(\\s|$)",
@@ -133,7 +123,7 @@
       "tool": "Bash",
       "description": "Archive or upload tools that name the SSH directory or secretctl stores (bulk copy of credentials); ordinary ssh use is untouched",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[\\s;&|(])(tar|zip|7z|rsync|scp|sftp|curl|wget|cp|pax|cpio)\\s[^;&|]*\\.ssh(/|\\s|$|['\\\")])", "(^|[\\s;&|(])(tar|zip|7z|rsync|scp|sftp|curl|wget|cp|pax|cpio)\\s[^;&|]*\\.(config|cache)/secretctl"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(^|[\\s;&|(])(tar|zip|7z|rsync|scp|sftp|curl|wget|cp|pax|cpio)\\s[^;&|]*\\.ssh(/|\\s|$|['\\\")])", "(^|[\\s;&|(])(tar|zip|7z|rsync|scp|sftp|curl|wget|cp|pax|cpio)\\s[^;&|]*\\.(config|cache)/secretctl"]},
         {"stage": "deny", "message": "Blocked: this copies or uploads local credential stores (~/.ssh, secretctl)."}
       ]
     },
@@ -158,9 +148,9 @@
     {
       "id": "env-dump-deny",
       "tool": "Bash",
-      "description": "A bare env prints every secret in the environment; env VAR=x cmd is unaffected",
+      "description": "env or printenv with no command prints every secret in the environment (also after sudo, env -i, env -u X); env VAR=x cmd and quoted mentions are unaffected",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[;&|(]\\s*)env\\s*($|[|;&>])"]},
+        {"stage": "dumps-env"},
         {"stage": "deny", "message": "Blocked: env dumps the environment, including secrets."}
       ]
     },
@@ -170,7 +160,7 @@
       "description": "Block a secret template in a command whose VAR=$(...) prefix runs a substitution: the template would expand inside that code",
       "pipeline": [
         { "stage": "has-assign-subst" },
-        { "stage": "command-regex", "patterns": ["\\{\\{(vault|gcp|secret):"] },
+        { "stage": "command-regex", "raw": true, "patterns": ["\\{\\{(vault|gcp|secret):"] },
         {
           "stage": "deny",
           "message": "Blocked: a secret template next to a VAR=$(...) assignment would be expanded inside that command substitution. Run the substitution as its own command."
@@ -202,7 +192,7 @@
       "tool": "Bash",
       "description": "This machine has no local docker engine (context default is an empty socket): docker, podman and nerdctl aimed at default, desktop-linux, colima or orbstack, a unix:// host, or DOCKER_HOST/DOCKER_CONTEXT set to them are denied",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[\\s;&|(])(docker|podman|nerdctl)\\s+(--?[A-Za-z-]+(=\\S+|\\s+[^-\\s]\\S*)?\\s+)*(--context|-c)(\\s+|=)['\\\"]?(default|desktop-linux|colima\\S*|orbstack)['\\\"]?(\\s|$)", "(^|[\\s;&|(])(docker|podman|nerdctl)\\s+(--?[A-Za-z-]+(=\\S+|\\s+[^-\\s]\\S*)?\\s+)*(-H|--host)(\\s+|=)['\\\"]?unix:", "(^|[\\s;&|(])DOCKER_(HOST=['\\\"]?unix:|CONTEXT=['\\\"]?(default|desktop-linux|colima\\S*|orbstack))"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(^|[\\s;&|(])(docker|podman|nerdctl)\\s+(--?[A-Za-z-]+(=\\S+|\\s+[^-\\s]\\S*)?\\s+)*(--context|-c)(\\s+|=)['\\\"]?(default|desktop-linux|colima\\S*|orbstack)['\\\"]?(\\s|$)", "(^|[\\s;&|(])(docker|podman|nerdctl)\\s+(--?[A-Za-z-]+(=\\S+|\\s+[^-\\s]\\S*)?\\s+)*(-H|--host)(\\s+|=)['\\\"]?unix:", "(^|[\\s;&|(])DOCKER_(HOST=['\\\"]?unix:|CONTEXT=['\\\"]?(default|desktop-linux|colima\\S*|orbstack))"]},
         {"stage": "deny", "message": "No local docker engine on this machine; use a homelab context"}
       ]
     },
@@ -211,7 +201,7 @@
       "tool": "Bash",
       "description": "Printing secret values from kubectl get is blocked; get secret without -o yaml|json|jsonpath|go-template stays readable",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(?i)(^|[\\s;&|(])kubectl\\s[^;&|]*\\bget\\s+[^;&|]*\\bsecrets?\\b[^;&|]*\\s(-o|--output)(\\s+|=|)\\s*(yaml|json|jsonpath|go-template|template|custom)", "(?i)(^|[\\s;&|(])kubectl\\s[^;&|]*\\bget\\b[^;&|]*\\s(-o|--output)(\\s+|=|)\\s*(yaml|json|jsonpath|go-template|template|custom)[^;&|]*\\bsecrets?\\b"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(?i)(^|[\\s;&|(])kubectl\\s[^;&|]*\\bget\\s+[^;&|]*\\bsecrets?\\b[^;&|]*\\s(-o|--output)(\\s+|=|)\\s*(yaml|json|jsonpath|go-template|template|custom)", "(?i)(^|[\\s;&|(])kubectl\\s[^;&|]*\\bget\\b[^;&|]*\\s(-o|--output)(\\s+|=|)\\s*(yaml|json|jsonpath|go-template|template|custom)[^;&|]*\\bsecrets?\\b"]},
         {"stage": "deny", "message": "Blocked: this prints Kubernetes secret values. Read metadata without -o yaml|json|jsonpath."}
       ]
     },
@@ -236,8 +226,8 @@
       "pipeline": [
         { "stage": "invokes", "args": ["git checkout", "git switch"] },
         { "stage": "command-regex", "patterns": ["git\\s+(?:checkout\\s+-b|switch\\s+-c)\\s+\\S"] },
-        { "stage": "command-regex", "negate": true, "patterns": ["\\[no-task\\]"] },
-        { "stage": "command-regex", "negate": true, "patterns": ["git\\s+(?:checkout\\s+-b|switch\\s+-c)\\s+['\"]?[A-Za-z0-9._-]+/[0-9]+-"] },
+        { "stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\[no-task\\]"] },
+        { "stage": "command-regex", "raw": true, "negate": true, "patterns": ["git\\s+(?:checkout\\s+-b|switch\\s+-c)\\s+['\"]?[A-Za-z0-9._-]+/[0-9]+-"] },
         {
           "stage": "deny",
           "message": "Branch name carries no hilo task issue number. Name it <type>/<issue>-<slug>, e.g. feat/422-divergence-sweep \u2014 show_task \u2192 sync_links[].external_id is the number. No task yet? Search hilo for one, else create it. Exempt one-liner: append # [no-task]."
@@ -510,7 +500,7 @@
       "description": "Deny kubectl get/describe with an unquoted shell comment, which could hide a flag or name from the output checks of kubectl-unfiltered",
       "pipeline": [
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
-        {"stage": "command-regex", "patterns": ["^([^'\"]|'[^']*'|\"[^\"]*\")*\\s#"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["^([^'\"]|'[^']*'|\"[^\"]*\")*\\s#"]},
         {"stage": "deny", "message": "Remove the shell comment from the kubectl command"}
       ]
     },
@@ -522,8 +512,8 @@
       "pipeline": [
         {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
         {"stage": "has-pipe", "negate": true},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\s(-o|--output)(\\s+|=|)(json|yaml|name|wide|jsonpath|custom-columns|go-template)"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\s(-l|--selector|--field-selector)(=|\\s+)?[^-=\\s<>&|;#\"'\\\\$(`]","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`/]*/[^\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`]*(\\s|$)","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*(\\s|$)"]},
+        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\s(-o|--output)(\\s+|=|)(json|yaml|name|wide|jsonpath|custom-columns|go-template)"]},
+        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\s(-l|--selector|--field-selector)(=|\\s+)?[^-=\\s<>&|;#\"'\\\\$(`]","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`/]*/[^\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`]*(\\s|$)","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*(\\s|$)"]},
         {"stage": "deny", "message": "Use -o json | jq, -o name or pipe output to filter kubectl results, or name one resource (get <type> <name>) or use -l/--field-selector"}
       ]
     },
@@ -593,17 +583,17 @@
       "per": "call",
       "description": "A command that names a protected local path and is not a pure reader asks (also catches PATH/DOCKER_HOST/KUBECONFIG/CLAUDE_* assignments)",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["\\.claude/(hooks|skills/secrets)", "\\.claude\\.json", "\\.local/bin/(claude-hook-engine|secretctl|skill)", "\\.config/secretctl", "\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)(\\s|$|['\\\")])", "Library/Launch(Agents|Daemons)", "ClaudeCode/managed-settings", "(^|[\\s;&|])(PATH|HOME|DOCKER_HOST|DOCKER_CONTEXT|KUBECONFIG|VAULT_TOKEN|CLAUDE_[A-Z_]+)="]},
-        {"stage": "command-regex", "negate": true, "patterns": ["^(cat|head|tail|ls|stat|wc|jq|grep|rg|diff|file|tree|realpath)\\s[^;&|<>$`()]*(\\|\\s*(jq|grep|head|tail|wc|sort)[^;&|<>$`()]*)*$", "^claude-hook-engine\\s+(check-rules|version)(\\s|$)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["\\.claude/(hooks|skills/secrets)", "\\.claude\\.json", "\\.local/bin/(claude-hook-engine|secretctl|skill)", "\\.config/secretctl", "\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)(\\s|$|['\\\")])", "Library/Launch(Agents|Daemons)", "ClaudeCode/managed-settings", "(^|[\\s;&|])(PATH|HOME|DOCKER_HOST|DOCKER_CONTEXT|KUBECONFIG|VAULT_TOKEN|CLAUDE_[A-Z_]+)="]},
+        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["^(cat|head|tail|ls|stat|wc|jq|grep|rg|diff|file|tree|realpath)\\s[^;&|<>$`()]*(\\|\\s*(jq|grep|head|tail|wc|sort)[^;&|<>$`()]*)*$", "^claude-hook-engine\\s+(check-rules|version)(\\s|$)"]},
         {"stage": "ask", "message": "This command touches Claude Code config, the hook engine, shell startup files or launchd."}
       ]
     },
     {
       "id": "local-system-ask",
       "tool": "Bash",
-      "description": "Privileged or system-state commands on this machine ask (sudo is stripped by the parser, so it is matched by regex)",
+      "description": "Privileged or system-state commands on this machine ask (matched through the parser: sudo, env and sh -c are looked through)",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[;&|(]\\s*)(launchctl|crontab|defaults|osascript|csrutil|spctl|tccutil|networksetup|scutil|pmset|dscl|colima|limactl|multipass|security)(\\s|$)"]},
+        {"stage": "invokes", "args": ["launchctl", "crontab", "defaults", "osascript", "csrutil", "spctl", "tccutil", "networksetup", "scutil", "pmset", "dscl", "colima", "limactl", "multipass", "security"]},
         {"stage": "ask", "message": "Changes or scripts this machine's system state."}
       ]
     },
@@ -612,7 +602,7 @@
       "tool": "Bash",
       "description": "Operations that cannot be undone ask, also inside ssh and docker exec quotes: zfs/zpool destroy, wipefs, mkfs, sgdisk --zap*, dd of=/dev/, drop database, docker volume rm, vault kv metadata delete|destroy (kv put|patch|delete|undelete stay allowed), kubectl delete namespace, terraform destroy|apply, DNS deletes, repo/release/tag deletion",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["\\bz(fs|pool)\\s+destroy\\b", "\\bwipefs\\b", "\\bmkfs(\\.[a-z0-9]+)?\\b", "\\bsgdisk\\s[^;&|]*--zap", "\\bdd\\s[^;&|]*\\bof=/dev/", "docker[^;&|]*\\s(volume\\s+(rm|prune)|system\\s+prune[^;&|]*--volumes)", "vault\\s+kv\\s+(metadata\\s+delete|destroy)\\b", "(?i)kubectl\\s[^;&|]*\\sdelete\\s+(-\\S+\\s+)*([a-z.]+,)*(ns|namespaces?|crds?|customresourcedefinitions?|nodes?|pvs?|persistentvolumes?)(\\.[a-z0-9.]+)?(,[a-z.]*)*(\\s|/|$)", "kubectl\\s[^;&|]*\\sdelete\\b[^;&|]*\\s(-f|-k|--filename|--kustomize)(\\s|=|[^\\s-])", "\\b(terraform|tofu)\\s+(destroy|apply)\\b", "skill\\s+cf-dns\\s+delete", "gh\\s+(repo\\s+(delete|archive)|release\\s+delete|api\\s[^;&|]*-X\\s*DELETE)", "git\\s+push\\s[^;&|]*(--delete\\s+\\S+|:refs/tags/)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["\\bz(fs|pool)\\s+destroy\\b", "\\bwipefs\\b", "\\bmkfs(\\.[a-z0-9]+)?\\b", "\\bsgdisk\\s[^;&|]*--zap", "\\bdd\\s[^;&|]*\\bof=/dev/", "docker[^;&|]*\\s(volume\\s+(rm|prune)|system\\s+prune[^;&|]*--volumes)", "vault\\s+kv\\s+(metadata\\s+delete|destroy)\\b", "(?i)kubectl\\s[^;&|]*\\sdelete\\s+(-\\S+\\s+)*([a-z.]+,)*(ns|namespaces?|crds?|customresourcedefinitions?|nodes?|pvs?|persistentvolumes?)(\\.[a-z0-9.]+)?(,[a-z.]*)*(\\s|/|$)", "kubectl\\s[^;&|]*\\sdelete\\b[^;&|]*\\s(-f|-k|--filename|--kustomize)(\\s|=|[^\\s-])", "\\b(terraform|tofu)\\s+(destroy|apply)\\b", "skill\\s+cf-dns\\s+delete", "gh\\s+(repo\\s+(delete|archive)|release\\s+delete|api\\s[^;&|]*-X\\s*DELETE)", "git\\s+push\\s[^;&|]*(--delete\\s+\\S+|:refs/tags/)"]},
         {"stage": "ask", "message": "This cannot be undone on the remote side."}
       ]
     },
@@ -621,7 +611,7 @@
       "tool": "Bash",
       "description": "DROP DATABASE|SCHEMA|TABLE or TRUNCATE TABLE ask only when the command also runs an SQL client, so searching code for these words does not",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+table)\\b"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+table)\\b"]},
         {"stage": "command-regex", "patterns": ["\\b(psql|pgcli|usql|mysql|mariadb|sqlite3|clickhouse(-client)?|cockroach|duckdb)\\b"]},
         {"stage": "ask", "message": "This cannot be undone on the remote side."}
       ]
@@ -631,7 +621,7 @@
       "tool": "Bash",
       "description": "Publishing or sending something outside asks",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["gh\\s+gist\\s+create", "gh\\s+repo\\s+(edit[^;&|]*--visibility|create[^;&|]*--public)", "\\bnpm\\s+publish\\b", "\\bcargo\\s+publish\\b", "\\btwine\\s+upload\\b", "(^|[\\s;&|])(mail|sendmail|msmtp)\\s"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["gh\\s+gist\\s+create", "gh\\s+repo\\s+(edit[^;&|]*--visibility|create[^;&|]*--public)", "\\bnpm\\s+publish\\b", "\\bcargo\\s+publish\\b", "\\btwine\\s+upload\\b", "(^|[\\s;&|])(mail|sendmail|msmtp)\\s"]},
         {"stage": "ask", "message": "Publishes or sends something outside."}
       ]
     },
@@ -640,7 +630,7 @@
       "tool": "Bash",
       "description": "Installing or starting a local container engine (colima, docker, docker-desktop, orbstack, lima, podman; brew formula or cask, open -a Docker|OrbStack) asks, since this machine has none",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[\\s;&|(])brew\\s+(install|reinstall)\\s+([^;&|]*\\s)?(colima|docker|docker-desktop|orbstack|lima|podman|podman-desktop)(\\s|$)", "(?i)(^|[\\s;&|(])open\\s+([^;&|]*\\s)?-a\\s*['\\\"]?(docker|orbstack)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(^|[\\s;&|(])brew\\s+(install|reinstall)\\s+([^;&|]*\\s)?(colima|docker|docker-desktop|orbstack|lima|podman|podman-desktop)(\\s|$)", "(?i)(^|[\\s;&|(])open\\s+([^;&|]*\\s)?-a\\s*['\\\"]?(docker|orbstack)"]},
         {"stage": "ask", "message": "Installs or starts a local container engine; this machine has none."}
       ]
     },
@@ -658,7 +648,7 @@
       "tool": "Bash",
       "description": "Changing the active docker or kube context asks",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["docker\\s+context\\s+(use|rm|create|update|import)", "kubectl\\s+config\\s+(use-context|set|unset|delete)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["docker\\s+context\\s+(use|rm|create|update|import)", "kubectl\\s+config\\s+(use-context|set|unset|delete)"]},
         {"stage": "ask", "message": "Changes the active docker or kubectl context."}
       ]
     },
@@ -667,9 +657,9 @@
       "tool": "Bash",
       "description": "kubectl delete on a live GKE cluster (gke_a11s-live_*) asks because the namespace may be prod (label environment or tier equal to orbit). Plain text match, so quoted or --context= forms, an absolute kubectl path and sh -c payloads all ask; remove when the engine can look up namespace labels",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[^A-Za-z0-9_-])kubectl['\\\"]?(\\s|$)"]},
-        {"stage": "command-regex", "patterns": ["gke_a11s-live_"]},
-        {"stage": "command-regex", "patterns": ["(^|[^A-Za-z0-9_-])delete(\\s|['\\\"]|$)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(^|[^A-Za-z0-9_-])kubectl['\\\"]?(\\s|$)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["gke_a11s-live_"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["(^|[^A-Za-z0-9_-])delete(\\s|['\\\"]|$)"]},
         {"stage": "ask", "message": "kubectl delete on a live cluster: the namespace may be production."}
       ]
     },
@@ -689,7 +679,7 @@
       "pipeline": [
         {"stage": "has-template"},
         {"stage": "command-regex", "patterns": ["(^|/)(curl|wget)(\\s|$)"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["https?://([a-z0-9-]+\\.)*(a11s\\.dev|a11s\\.live|a11s\\.ai|eliminyro\\.me|eliminyro\\.com|sonique\\.me)(/|:|\\s|'|\\\"|$)"]},
+        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["https?://([a-z0-9-]+\\.)*(a11s\\.dev|a11s\\.live|a11s\\.ai|eliminyro\\.me|eliminyro\\.com|sonique\\.me)(/|:|\\s|'|\\\"|$)"]},
         {"stage": "ask", "message": "A secret template would be sent to a host outside the trusted domains."}
       ]
     },
@@ -719,7 +709,7 @@
       "description": "git fetch|pull|clone|ls-remote with --upload-pack, clone -u, or -c core.sshCommand/protocol.* runs an arbitrary program",
       "pipeline": [
         {"stage": "invokes", "args": ["git fetch", "git pull", "git clone", "git ls-remote"]},
-        {"stage": "command-regex", "patterns": ["\\s--(upload|receive)-pack(\\s|=)", "git\\s+(\\S+\\s+)*clone\\s+(\\S+\\s+)*-u(\\s|=)", "(?i)\\s-c\\s*(core\\.(sshcommand|gitproxy|fsmonitor|hookspath)|protocol\\.)"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["\\s--(upload|receive)-pack(\\s|=)", "git\\s+(\\S+\\s+)*clone\\s+(\\S+\\s+)*-u(\\s|=)", "(?i)\\s-c\\s*(core\\.(sshcommand|gitproxy|fsmonitor|hookspath)|protocol\\.)"]},
         {"stage": "ask", "message": "This git option runs an arbitrary program."}
       ]
     },
@@ -815,8 +805,8 @@
       "description": "Allow one vault kv put|patch|delete|undelete (versioned and restorable); metadata delete and destroy ask above, commands with a secret template go through template-rewrite instead",
       "pipeline": [
         {"stage": "single-call"},
-        {"stage": "command-regex", "patterns": ["^vault\\s+kv\\s+(put|patch|delete|undelete)(\\s|$)"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\s-{1,2}(address|agent-address|ca-cert|ca-path|client-cert|client-key|header|tls-server-name|tls-skip-verify|namespace|wrap-ttl)(\\s|=)", "(=|\\s)@\\S"]},
+        {"stage": "command-regex", "raw": true, "patterns": ["^vault\\s+kv\\s+(put|patch|delete|undelete)(\\s|$)"]},
+        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\s-{1,2}(address|agent-address|ca-cert|ca-path|client-cert|client-key|header|tls-server-name|tls-skip-verify|namespace|wrap-ttl)(\\s|=)", "(=|\\s)@\\S"]},
         {"stage": "allow"}
       ]
     },

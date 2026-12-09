@@ -39,5 +39,25 @@ func BuildPipeline(cfgs []config.StageConfig) ([]pipeline.Stage, error) {
 		}
 		out = append(out, s)
 	}
+	markAllowRegex(out)
 	return out, nil
+}
+
+// markAllowRegex keeps script payloads out of the positive command-regex stages of a
+// rule that allows: a payload must not satisfy a match that was written for the outer command.
+func markAllowRegex(stages []pipeline.Stage) {
+	allows := false
+	for _, s := range stages {
+		if n := s.Name(); n == "allow" || n == "rewrite-exec" {
+			allows = true
+		}
+	}
+	if !allows {
+		return
+	}
+	for _, s := range stages {
+		if r, ok := s.(*commandRegexStage); ok && !r.negate {
+			r.outerOnly = true
+		}
+	}
 }

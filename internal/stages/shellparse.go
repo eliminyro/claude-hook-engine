@@ -186,18 +186,26 @@ const maxNest = 3
 // commands too. With nested, the payload of sh -c, eval, xargs and sshpass is
 // searched as well.
 func effectiveCalls(p *shellParse, nested bool) []effCall {
-	if p.err != nil || p.file == nil {
-		return nil
-	}
-	var out []effCall
-	collectCalls(p.file, nested, 0, &out)
-	return out
+	calls, _ := callsAndPayloads(p, nested)
+	return calls
 }
 
-func collectCalls(f *syntax.File, nested bool, depth int, out *[]effCall) {
+// callsAndPayloads is effectiveCalls plus the text of every script a wrapper,
+// sh -c or eval hands to the shell, nested ones included.
+func callsAndPayloads(p *shellParse, nested bool) ([]effCall, []string) {
+	if p.err != nil || p.file == nil {
+		return nil, nil
+	}
+	var out []effCall
+	var payloads []string
+	collectCalls(p.file, nested, 0, &out, &payloads)
+	return out, payloads
+}
+
+func collectCalls(f *syntax.File, nested bool, depth int, out *[]effCall, pay *[]string) {
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if c, ok := n.(*syntax.CallExpr); ok {
-			expandCall(newWords(c.Args), assignNames(c.Assigns), c, nested, depth, out)
+			expandCall(newWords(c.Args), assignNames(c.Assigns), c, nested, depth, out, pay)
 		}
 		return true
 	})
@@ -213,7 +221,7 @@ func assignNames(as []*syntax.Assign) []string {
 	return out
 }
 
-func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bool, depth int, out *[]effCall) {
+func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bool, depth int, out *[]effCall, pay *[]string) {
 	chdir := false
 	var rsh []word
 	var rshVars []string
@@ -238,7 +246,10 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 				rshVars = append(rshVars, w.rshVars...)
 				assigned = append(append([]string(nil), assigned...), w.assigned...)
 				if w.hasPayload && depth < maxNest {
-					reparse(w.payload, depth, out)
+					reparse(w.payload, depth, out, pay)
+				}
+				if name == "env" && !w.hasPayload && len(w.inner) == 0 {
+					*out = append(*out, effCall{name: name, argv: argv[:1], assigned: assigned, node: node})
 				}
 				argv = w.inner
 				if len(argv) > 0 && argv[0].name == "" && !argv[0].lit {
@@ -254,7 +265,7 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 		switch name {
 		case "sh", "bash", "zsh", "dash", "ksh":
 			if payload, ok := shellPayload(argv[1:]); ok {
-				reparse(payload, depth, out)
+				reparse(payload, depth, out, pay)
 			}
 		case "eval":
 			parts := make([]string, 0, len(argv)-1)
@@ -265,7 +276,7 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 					parts = append(parts, "_")
 				}
 			}
-			reparse(strings.Join(parts, " "), depth, out)
+			reparse(strings.Join(parts, " "), depth, out, pay)
 		case "xargs":
 			argv = optsOrUnknown(argv[1:], xargsSpec)
 			continue
@@ -277,9 +288,10 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 	}
 }
 
-func reparse(payload string, depth int, out *[]effCall) {
+func reparse(payload string, depth int, out *[]effCall, pay *[]string) {
+	*pay = append(*pay, payload)
 	if f := parseShell(payload); f.err == nil {
-		collectCalls(f.file, true, depth+1, out)
+		collectCalls(f.file, true, depth+1, out, pay)
 	}
 }
 
