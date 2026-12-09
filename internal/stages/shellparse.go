@@ -65,6 +65,7 @@ type word struct {
 	ok    bool   // lit, and not a form zsh expands (=cmd, ~user)
 	glob  bool   // unquoted glob or brace characters
 	tilde bool   // unquoted leading ~ or ~/
+	many  bool   // brace expansion would give too many words; the word stays as written
 	name  string // base name of the command this word names, "" when unknown
 	parts []syntax.WordPart
 }

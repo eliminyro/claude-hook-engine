@@ -7,6 +7,7 @@ import (
 
 	"github.com/eliminyro/claude-hook-engine/internal/config"
 	"github.com/eliminyro/claude-hook-engine/internal/pipeline"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 func init() {
@@ -24,7 +25,7 @@ func init() {
 		s := &sshTargetStage{with: w, negate: cfg.Negate, env: newZoneEnv(), main: w.Scope == "main"}
 		for _, m := range w.Match {
 			switch m {
-			case "self-host", "redirect-option", "exec-option", "config-file", "dynamic-option":
+			case "self-host", "redirect-option", "exec-option", "config-file", "dynamic-option", "glob-option", "brace-overflow":
 			case "allowed":
 				s.main = true
 			default:
@@ -33,6 +34,20 @@ func init() {
 		}
 		s.redirect = lowerSet(w.RedirectKeys)
 		s.exec = lowerSet(w.ExecKeys)
+		s.execAllow = map[string][]*regexp.Regexp{}
+		for key, pats := range w.ExecAllow {
+			k := strings.ToLower(key)
+			if !s.exec[k] || len(pats) == 0 {
+				return nil, fmt.Errorf("ssh-target: exec_allow key %q must be in exec_keys with patterns", key)
+			}
+			for _, p := range pats {
+				re, err := regexp.Compile(p)
+				if err != nil {
+					return nil, fmt.Errorf("ssh-target: exec_allow %q: %w", key, err)
+				}
+				s.execAllow[k] = append(s.execAllow[k], re)
+			}
+		}
 		if contains(w.Match, "allowed") {
 			if err := s.compileAllow(); err != nil {
 				return nil, err
@@ -58,12 +73,13 @@ type toolPolicy struct {
 }
 
 type sshTargetWith struct {
-	Scope        string   `json:"scope"`
-	Match        []string `json:"match"`
-	SelfHosts    []string `json:"self_hosts"`
-	Loopback     bool     `json:"loopback"`
-	RedirectKeys []string `json:"redirect_keys"`
-	ExecKeys     []string `json:"exec_keys"`
+	Scope        string              `json:"scope"`
+	Match        []string            `json:"match"`
+	SelfHosts    []string            `json:"self_hosts"`
+	Loopback     bool                `json:"loopback"`
+	RedirectKeys []string            `json:"redirect_keys"`
+	ExecKeys     []string            `json:"exec_keys"`
+	ExecAllow    map[string][]string `json:"exec_allow"`
 
 	Hosts       []string       `json:"hosts"`
 	UserPattern string         `json:"user_pattern"`
@@ -78,14 +94,15 @@ type sshTargetWith struct {
 // sshTargetStage parses ssh, scp, sftp and rsync calls and continues when one
 // has a selected fact.
 type sshTargetStage struct {
-	with     sshTargetWith
-	negate   bool
-	main     bool
-	env      zoneEnv
-	redirect map[string]bool
-	exec     map[string]bool
-	userRe   *regexp.Regexp
-	options  map[string]func(string) bool
+	with      sshTargetWith
+	negate    bool
+	main      bool
+	env       zoneEnv
+	redirect  map[string]bool
+	exec      map[string]bool
+	execAllow map[string][]*regexp.Regexp
+	userRe    *regexp.Regexp
+	options   map[string]func(string) bool
 }
 
 func (s *sshTargetStage) Name() string             { return "ssh-target" }
@@ -148,6 +165,10 @@ func (s *sshTargetStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResul
 			calls = append(calls, effectiveCalls(v, true)...)
 		}
 	}
+	taint := false
+	for _, v := range p.variants() {
+		taint = taint || !lone(v)
+	}
 	matched := false
 	for _, c := range calls {
 		var sc *sshCall
@@ -162,7 +183,7 @@ func (s *sshTargetStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResul
 		default:
 			continue
 		}
-		if s.matches(s.facts(sc), sc, mc, c) {
+		if s.matches(s.facts(sc, taint), sc, mc, c) {
 			matched = true
 			break
 		}
@@ -189,9 +210,9 @@ func unreadVar(src string, c effCall, name string) bool {
 	return n > read
 }
 
-type sshFacts struct{ self, redirect, exec, config, dynamic bool }
+type sshFacts struct{ self, redirect, exec, config, dynamic, glob, many bool }
 
-func (s *sshTargetStage) facts(sc *sshCall) sshFacts {
+func (s *sshTargetStage) facts(sc *sshCall, taint bool) sshFacts {
 	var f sshFacts
 	refs, unknown := sc.hostRefs()
 	f.self = unknown // a host that cannot be read may be this machine
@@ -202,6 +223,7 @@ func (s *sshTargetStage) facts(sc *sshCall) sshFacts {
 	}
 	f.dynamic = sc.dynamic
 	f.exec = sc.execRsh
+	f.glob, f.many = sc.globArg, sc.tooMany
 	if sc.tool != "rsync" {
 		for _, o := range sc.opts {
 			switch o.flag {
@@ -220,16 +242,97 @@ func (s *sshTargetStage) facts(sc *sshCall) sshFacts {
 				}
 				key, _, ok := splitOption(o.value)
 				f.redirect = f.redirect || s.redirect[key]
-				f.exec = f.exec || s.exec[key] || !ok
+				f.exec = f.exec || !ok || (s.exec[key] && (taint || !s.execExempt(sc, key)))
 			}
 		}
 	}
 	for _, n := range sc.nested {
-		nf := s.facts(n)
+		nf := s.facts(n, taint)
 		f.self, f.redirect, f.exec = f.self || nf.self, f.redirect || nf.redirect, f.exec || nf.exec
-		f.config, f.dynamic = f.config || nf.config, f.dynamic || nf.dynamic
+		f.config, f.dynamic, f.glob, f.many = f.config || nf.config, f.dynamic || nf.dynamic, f.glob || nf.glob, f.many || nf.many
 	}
 	return f
+}
+
+var exemptTools = set("ssh", "scp", "sftp", "rsync", "git")
+
+// lone reports that the command is exactly one plain ssh, scp, sftp, rsync or
+// git call: no wrapper, assignment, redirection, control flow or substitution.
+// exec_allow applies only then, so no environment or other command can change
+// what an allowed ProxyCommand runs.
+func lone(p *shellParse) bool {
+	if p.err != nil || p.file == nil || len(p.file.Stmts) != 1 {
+		return false
+	}
+	st := p.file.Stmts[0]
+	c, ok := st.Cmd.(*syntax.CallExpr)
+	if !ok || st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 || len(c.Assigns) > 0 || len(c.Args) == 0 {
+		return false
+	}
+	if parts := c.Args[0].Parts; len(parts) != 1 {
+		return false
+	} else if l, ok := parts[0].(*syntax.Lit); !ok || !exemptTools[l.Value] {
+		return false
+	}
+	plain := true
+	syntax.Walk(st, func(n syntax.Node) bool {
+		switch n.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst, *syntax.ArithmExp:
+			plain = false
+		}
+		return plain
+	})
+	return plain
+}
+
+// execExempt holds when every -o occurrence of key on this invocation has a
+// single-line value matching one of the key's exec_allow patterns.
+func (s *sshTargetStage) execExempt(sc *sshCall, key string) bool {
+	pats := s.execAllow[key]
+	if len(pats) == 0 {
+		return false
+	}
+	for _, o := range sc.opts {
+		if o.flag != "-o" {
+			continue
+		}
+		if o.dyn {
+			return false // an unreadable -o may be another value of key
+		}
+		k, val, ok := splitOption(o.value)
+		if k != key {
+			continue
+		}
+		if !ok || !matchAny(pats, strictValue(o.value, val)) {
+			return false
+		}
+	}
+	return true
+}
+
+// strictValue returns val, or "" when it starts with a second = or a blank
+// after the key separator, or holds a line break; "" matches no pattern.
+func strictValue(raw, val string) string {
+	v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "="))
+	i := strings.IndexAny(v, "= \t\r\n")
+	if i < 0 || strings.ContainsAny(val, "\r\n") {
+		return ""
+	}
+	rest := strings.TrimPrefix(strings.TrimLeft(v[i:], " \t"), "=")
+	rest = strings.TrimLeft(rest, " \t")
+	if rest == "" || rest[0] == '=' {
+		return ""
+	}
+	return rest
+}
+
+func matchAny(res []*regexp.Regexp, v string) bool {
+	for _, re := range res {
+		if re.MatchString(v) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *sshTargetStage) matches(f sshFacts, sc *sshCall, mc *mainCall, c effCall) bool {
@@ -253,6 +356,14 @@ func (s *sshTargetStage) matches(f sshFacts, sc *sshCall, mc *mainCall, c effCal
 			}
 		case "dynamic-option":
 			if f.dynamic {
+				return true
+			}
+		case "brace-overflow":
+			if f.many {
+				return true
+			}
+		case "glob-option":
+			if f.glob {
 				return true
 			}
 		case "allowed":

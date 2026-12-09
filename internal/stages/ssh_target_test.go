@@ -3,6 +3,7 @@ package stages
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/eliminyro/claude-hook-engine/internal/config"
@@ -14,7 +15,7 @@ func sshFactCfg(match ...string) config.StageConfig {
 		"self_hosts":    []string{"home-mac", "home-mac.*", "localhost", "eliminyros-macbook-pro"},
 		"loopback":      true,
 		"redirect_keys": []string{"hostname", "proxyjump"},
-		"exec_keys":     []string{"proxycommand", "localcommand", "permitlocalcommand"},
+		"exec_keys":     []string{"proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand"},
 	})
 }
 
@@ -37,7 +38,7 @@ func TestSSHTargetFacts(t *testing.T) {
 		},
 		"exec-option": {
 			hits: []string{"ssh -o ProxyCommand=x nas", "ssh -oProxyCommand=x nas", "ssh -o 'ProxyCommand x' nas",
-				"scp -o LocalCommand=x a nas:/b", "ssh -o ' ProxyCommand=x' nas", "ssh -o 'ProxyCommand =x' nas", "scp -S /tmp/prog a nas:/b",
+				"scp -o LocalCommand=x a nas:/b", "ssh -o KnownHostsCommand=x nas", "ssh -o ' ProxyCommand=x' nas", "ssh -o 'ProxyCommand =x' nas", "scp -S /tmp/prog a nas:/b",
 				"sftp -S /tmp/prog nas", "sftp -D /tmp/prog nas", "scp -D x a nas:/b",
 				"rsync -e 'ssh; evil' a nas:/b", "rsync -e 'sudo ssh' a nas:/b", "rsync -e /tmp/evil a nas:/b", "rsync -e '' a nas:/b",
 				"RSYNC_RSH=/tmp/evil rsync a nas:/b", "export RSYNC_RSH=/tmp/evil; rsync a nas:/b", "declare -x RSYNC_RSH=/tmp/evil; rsync a nas:/b",
@@ -57,6 +58,14 @@ func TestSSHTargetFacts(t *testing.T) {
 				`ssh nas ""-F x`, "scp '-F' /tmp/c a nas:/b"},
 			misses: []string{"ssh nas ls -F x", "ssh nas 'echo -F'", "rsync -F a nas:/b"},
 		},
+		"glob-option": {
+			hits:   []string{"ssh -o* nas", "ssh * nas", "scp *.log nas:/b", "scp ''* nas:/b", "ssh nas *", "ssh -o *x nas", "rsync -e 'ssh -o*' a nas:/b", "ssh -o{x,y}* nas", "ssh -o P* nas", "ssh -oP* nas", "scp -o Proxy[C]ommand=id a nas:/b", "sftp -o P* nas"},
+			misses: []string{"scp ./*.log nas:/b", "ssh nas ls *", "scp nas:*.log .", "scp nas:'*.log' .", "ssh -o 'Host=*' nas", "ssh '*' nas", "rsync --exclude=*.tmp a nas:/b", "rsync --rsh=s* a nas:/b", "rsync --include=*/ a nas:/b", "ssh -o 'P*' nas"},
+		},
+		"brace-overflow": {
+			hits:   []string{"ssh {1..300} nas", "ssh -o {1..300} nas", "scp {1..300} a nas:/b", "git -c {1..300} fetch", "ssh host {-oProxyCommand=evil,x}{1..300}", "git {-ccore.sshCommand=evil,-cx.y=}{1..200} clone git@h:r", "ssh vm echo {1..300}", "git log {1..300}", "ssh x{0..9223372036854775807} nas", "ssh nas {9223372036854775806..9223372036854775807}", "ssh nas {1..300..-200}", "ssh nas {a..z}{a..z}", "ssh " + strings.Repeat("{", 30000) + " ls", "ssh nas {1..100000000..-99999999}", "ssh x{1..3}{0..9223372036854775806..2} nas", "ssh -o{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} nas"},
+			misses: []string{"ssh nas ls {a,b}", "ssh nas echo {1..100}", "git log {1..5}", "ssh nas {1..10..3}", "ssh nas {10..1..-3}", "ssh nas x{1..3}{a..c}{x,y}", "ssh " + strings.Repeat("a", 5000) + " ls"},
+		},
 		"dynamic-option": {
 			hits:   []string{`ssh -o"$X" nas`, "ssh -o $X nas", "ssh -$X nas", `rsync -e "$X" a nas:/b`},
 			misses: []string{"ssh $X ls", "ssh nas $X"},
@@ -73,6 +82,58 @@ func TestSSHTargetFacts(t *testing.T) {
 			if res, _ := s.Run(newTestCtx(cmd, "/h")); res == 0 {
 				t.Errorf("%s: %q should not match", fact, cmd)
 			}
+		}
+	}
+}
+
+func TestSSHTargetExecAllow(t *testing.T) {
+	cfg := func(allow map[string]any) config.StageConfig {
+		return withCfg("ssh-target", map[string]any{
+			"match": []string{"exec-option"}, "exec_keys": []string{"proxycommand", "localcommand"}, "exec_allow": allow,
+		})
+	}
+	good := map[string]any{"proxycommand": []string{`^ok [a-z]+$`}}
+	cases := []struct {
+		cmd   string
+		allow map[string]any
+		hit   bool
+	}{
+		{"ssh -o 'ProxyCommand=ok abc' nas", good, false},
+		{"ssh -o 'ProxyCommand ok abc' nas", good, false},
+		{"scp -o 'ProxyCommand=ok abc' a nas:/b", good, false},
+		{"ssh -o 'ProxyCommand=ok ABC' nas", good, true},
+		{"ssh -o 'ProxyCommand=ok abc' -o 'ProxyCommand=bad' nas", good, true},
+		{"ssh -o 'ProxyCommand=bad' -o 'ProxyCommand=ok abc' nas", good, true},
+		{"ssh -o 'ProxyCommand=ok abc\nx' nas", map[string]any{"proxycommand": []string{`^ok [a-z\n]+$`}}, true},
+		{"ssh -o 'ProxyCommand=ok abc' -o LocalCommand=x nas", good, true},
+		{"ssh -o 'ProxyCommand=ok abc' -o \"$X\" nas", good, true},
+		{"ssh -o 'ProxyCommand=ok abc' nas", nil, true},
+		{"rsync -e \"ssh -o 'ProxyCommand=ok abc'\" a nas:/b", good, false},
+		{"rsync -e \"ssh -o 'ProxyCommand=bad'\" a nas:/b", good, true},
+		{"rsync -e \"ssh -o 'ProxyCommand=ok abc'\" a nas:/b; ssh -o ProxyCommand=bad nas", good, true},
+		{"git -c core.sshCommand=\"ssh -o 'ProxyCommand=ok abc'\" fetch", good, false},
+		{"git -c core.sshCommand=\"ssh -o 'ProxyCommand=bad'\" fetch", good, true},
+		{"X=1; ssh -o 'ProxyCommand=ok abc' nas", good, true},
+		{"ssh -o 'ProxyCommand==ok abc' nas", good, true},
+		{"ssh {-oProxyCommand=id,} -o 'ProxyCommand=ok abc' nas", good, true},
+		{"ssh -o{ProxyCommand=id,} nas", good, true},
+		{"ssh {-o,ProxyCommand=id} nas", good, true},
+		{"scp {-oProxyCommand=id,} a nas:/b", good, true},
+		{"ssh '{-oProxyCommand=id,}' nas", good, false},
+		{"ssh -o 'ProxyCommand=ok abc' nas 'ls *'", good, false},
+		{"scp -o 'ProxyCommand=ok abc' a nas:/tmp/*.log", good, false},
+		{"X=1 ssh -o 'ProxyCommand=ok abc' nas", good, true},
+		{"sudo ssh -o 'ProxyCommand=ok abc' nas", good, true},
+		{"ssh -o 'ProxyCommand=ok abc' nas | cat", good, true},
+		{"ssh -o 'ProxyCommand=ok abc' nas && true", good, true},
+		{"(ssh -o 'ProxyCommand=ok abc' nas)", good, true},
+		{"ssh -o 'ProxyCommand=ok abc' nas \"$(id)\"", good, true},
+		{"/usr/bin/ssh -o 'ProxyCommand=ok abc' nas", good, true},
+	}
+	for _, tc := range cases {
+		res, _ := mustBuild(t, cfg(tc.allow)).Run(newTestCtx(tc.cmd, "/h"))
+		if got := res == 0; got != tc.hit {
+			t.Errorf("%q: hit=%v, want %v", tc.cmd, got, tc.hit)
 		}
 	}
 }
@@ -184,6 +245,8 @@ func TestSSHTargetBuildErrors(t *testing.T) {
 		{"match": []string{"nonsense"}},
 		{"match": []string{}},
 		{"match": []string{"self-host"}, "typo": 1},
+		{"match": []string{"exec-option"}, "exec_keys": []string{"a"}, "exec_allow": map[string]any{"b": []string{"x"}}},
+		{"match": []string{"exec-option"}, "exec_keys": []string{"a"}, "exec_allow": map[string]any{"a": []string{"["}}},
 		{"match": []string{"allowed"}, "user_pattern": "["},
 		{"match": []string{"allowed"}, "user_pattern": "^x$", "options": map[string]any{"a": "nonesuch"}},
 	}
