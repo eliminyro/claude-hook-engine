@@ -207,8 +207,8 @@ func TestHasTemplate(t *testing.T) {
 		command     string
 		hasTemplate bool
 	}{
-		{"curl -H '{{vault:ansible@common:key}}' https://api.com", true},
-		{"curl -u '{{vault:ansible@common:user}}:{{vault:ansible@common:pass}}' https://api.com", true},
+		{"curl -H '{{vault:mount@path:key}}' https://api.com", true},
+		{"curl -u '{{vault:mount@path:user}}:{{vault:mount@path:pass}}' https://api.com", true},
 		{"echo hello", false},
 		{"echo '{{gcp:project/secret}}'", true},
 		{"curl -H 'X-Tok: {{secret:gh_token}}' https://api.com", true},      // {{secret:...}} = local-store ref
@@ -326,7 +326,7 @@ func TestHasTemplatePartial(t *testing.T) {
 	}{
 		{"{{vault:}}", false}, // empty body — not a valid template
 		{"{{vault:ansible}}", true},
-		{"{{vault:ansible@common}}", true},
+		{"{{vault:mount@path}}", true},
 		{"{{gcp:myproject}}", true},
 	}
 
@@ -348,17 +348,17 @@ func TestTemplateLeaksValue(t *testing.T) {
 		leaks   bool
 		desc    string
 	}{
-		{"echo '{{vault:ansible@common:key}}'", true, "echo leaks fetch template"},
-		{"printf '{{vault:ansible@common:key}}'", true, "printf leaks fetch template"},
-		{"curl -H '{{vault:ansible@common:key}}' https://api.com", false, "curl consumes secret safely"},
-		{"echo '{{vault:ansible@common}}'", true, "echo with any template leaks"},
+		{"echo '{{vault:mount@path:key}}'", true, "echo leaks fetch template"},
+		{"printf '{{vault:mount@path:key}}'", true, "printf leaks fetch template"},
+		{"curl -H '{{vault:mount@path:key}}' https://api.com", false, "curl consumes secret safely"},
+		{"echo '{{vault:mount@path}}'", true, "echo with any template leaks"},
 		{"echo '{{vault:}}'", false, "echo with empty template body — not detected as template"},
 		{"echo hello", false, "no template at all"},
-		{"cat {{vault:ansible@common:key}}", true, "cat leaks fetch template"},
-		{"python -c 'print(...)' {{vault:ansible@common:key}}", true, "python script leaks"},
-		{"bash -c 'echo $1' _ {{vault:ansible@common:key}}", true, "bash subcommand leaks"},
-		{"kubectl create secret generic x --from-literal=k={{vault:ansible@common:key}}", false, "kubectl consumes safely"},
-		{"ansible-playbook --extra-vars pass={{vault:ansible@common:key}} play.yml", false, "ansible consumes safely"},
+		{"cat {{vault:mount@path:key}}", true, "cat leaks fetch template"},
+		{"python -c 'print(...)' {{vault:mount@path:key}}", true, "python script leaks"},
+		{"bash -c 'echo $1' _ {{vault:mount@path:key}}", true, "bash subcommand leaks"},
+		{"kubectl create secret generic x --from-literal=k={{vault:mount@path:key}}", false, "kubectl consumes safely"},
+		{"ansible-playbook --extra-vars pass={{vault:mount@path:key}} play.yml", false, "ansible consumes safely"},
 	}
 
 	hasTemplateStage, _ := stages.Build(config.StageConfig{Stage: "has-template"})
@@ -645,21 +645,21 @@ func TestTemplateLeaksValueWordBoundary(t *testing.T) {
 	}{
 		{
 			name:     "prefix without space allows exact-word match",
-			command:  "curl http://x {{vault:ansible@common:key}}",
+			command:  "curl http://x {{vault:mount@path:key}}",
 			prefixes: []string{"curl"},
 			expected: pipeline.Skip,
 			desc:     "curl (no trailing space prefix) should whitelist 'curl http://x'",
 		},
 		{
 			name:     "prefix without space blocks substring match",
-			command:  "curl-anything http://x {{vault:ansible@common:key}}",
+			command:  "curl-anything http://x {{vault:mount@path:key}}",
 			prefixes: []string{"curl"},
 			expected: pipeline.Continue,
 			desc:     "curl prefix must NOT whitelist 'curl-anything'",
 		},
 		{
 			name:     "prefix with trailing space still works",
-			command:  "curl http://x {{vault:ansible@common:key}}",
+			command:  "curl http://x {{vault:mount@path:key}}",
 			prefixes: []string{"curl "},
 			expected: pipeline.Skip,
 			desc:     "current convention 'curl ' (with trailing space) still whitelists",
@@ -699,7 +699,7 @@ func TestTemplateLeaksValueFailsClosedOnNormalizeFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := "curl -H '{{vault:ansible@common:key}}' https://api.com"
+	cmd := "curl -H '{{vault:mount@path:key}}' https://api.com"
 
 	// Control: normalize_failed unset → normal allow-via-prefix → Skip.
 	ctrl := newCtx(cmd)

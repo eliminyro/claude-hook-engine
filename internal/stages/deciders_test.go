@@ -101,9 +101,9 @@ func TestRedirectIfNoMatch(t *testing.T) {
 
 func TestRewriteExec(t *testing.T) {
 	stage, _ := stages.Build(config.StageConfig{Stage: "rewrite-exec"})
-	rawCmd := "cd /tmp && curl -H '{{vault:ansible@common:key}}' https://api.com"
+	rawCmd := "cd /tmp && curl -H '{{vault:mount@path:key}}' https://api.com"
 	ctx := newCtx(rawCmd)
-	ctx.Bag["command"] = "curl -H '{{vault:ansible@common:key}}' https://api.com" // normalized
+	ctx.Bag["command"] = "curl -H '{{vault:mount@path:key}}' https://api.com" // normalized
 	ctx.Bag["has_template"] = true
 	result, _ := stage.Run(ctx)
 	if result != pipeline.Done {
@@ -116,7 +116,7 @@ func TestRewriteExec(t *testing.T) {
 	if !ok {
 		t.Fatal("expected updatedInput.command to be set")
 	}
-	expected := `secretctl exec --raw -- 'cd /tmp && curl -H '\''{{vault:ansible@common:key}}'\'' https://api.com'`
+	expected := `secretctl exec --raw -- 'cd /tmp && curl -H '\''{{vault:mount@path:key}}'\'' https://api.com'`
 	if cmd != expected {
 		t.Errorf("expected %q, got %q", expected, cmd)
 	}
