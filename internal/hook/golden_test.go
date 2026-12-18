@@ -18,7 +18,7 @@ type goldenRow struct{ tool, command, cwd string }
 const goldenFile = "testdata/decisions.golden"
 
 const (
-	gTmpl = "{{vault:ansible@common:api_key}}"
+	gTmpl = "{{vault:mount@path:api_key}}"
 	gTok  = "{{vault:homelab@common:a}}"
 	gMk   = "[no-" + "task]"
 	gBody = "## What changed\nx\n\n## Why\ny\n\n## What to check\nz"

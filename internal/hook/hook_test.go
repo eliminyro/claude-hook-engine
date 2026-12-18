@@ -178,7 +178,7 @@ func TestProductionLeakGuard(t *testing.T) {
 	// regex leak-guard: blocklist wins, default-deny for unknown, structured
 	// wrappers unwrapped, opaque wrappers denied, legit consumers rewritten.
 	rulesPath := "../../rules.json"
-	const tmpl = "{{vault:ansible@common:api_key}}"
+	const tmpl = "{{vault:mount@path:api_key}}"
 
 	tests := []struct {
 		name    string
