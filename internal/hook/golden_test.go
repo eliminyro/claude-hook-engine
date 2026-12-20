@@ -208,6 +208,7 @@ var intendedChanges = []intendedChange{
 	chg("/tmp", "rsync -az ./a nas:/b\nrm -rf ~/x", "ask", "none", rRmNoAsk),
 	chg("/tmp", "ssh nas uptime\nrm -rf ~/x", "ask", "none", rRmNoAsk),
 	chg("/tmp", "echo ~ | xargs rm -rf", "ask", "none", "targets from a pipe are not visible; auto mode judges them"),
+	chg("/tmp", "security dump-keychain", "deny", "ask", "without -d the dump holds attributes only; -d is denied by the credential-read rule"),
 	chg("/tmp", "git branch -D x", "deny", "none", "merged branches are deleted routinely; auto mode judges them"),
 	chg("/tmp", "docker ps 2>/dev/null", "none", "allow", rDevNull),
 	chg("/tmp", "docker ps &>/dev/null", "none", "allow", rDevNull),
