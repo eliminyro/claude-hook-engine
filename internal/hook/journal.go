@@ -28,6 +28,10 @@ const journalInputCap = 60000
 const journalPrompt = `You write one entry of a developer's work journal. Below is a Claude Code session (a summary or a condensed transcript). Do not continue or answer it.
 Reply with 2 to 6 terse markdown lines covering: what was done (repo, issue and PR numbers, commits), decisions made, the resulting state, and open threads.
 No heading, no preamble, no code blocks, never quote the transcript.
+Then add either list below only when the session gives it at least one item; omit an empty list.
+**Facts:** reusable technical knowledge learned: how something works, a gotcha and its fix, a decision and its reason. One self-contained line each with exact names, paths and numbers. Never status, versions or what was done.
+**Follow-ups:** work found but neither done nor filed as a task in the session. One line each naming the system and the change.
+Never write a secret, token or credential; name where it lives instead.
 
 Session:
 `
