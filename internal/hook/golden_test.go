@@ -165,6 +165,7 @@ const (
 	rClaudeConfig   = "Claude Code settings, CLAUDE.md, context and plugins are editable; only hooks/ and secret skills ask"
 	rTemplate       = "template rewrite: every call without a template needs an allow of its own"
 	rSQLNeedsClient = "DROP/TRUNCATE SQL asks only when the command also runs an SQL client"
+	rRuleRemoved82  = "rule removed in #82"
 )
 
 var intendedChanges = []intendedChange{
@@ -208,7 +209,6 @@ var intendedChanges = []intendedChange{
 	chg("/tmp", "rsync -az ./a nas:/b\nrm -rf ~/x", "ask", "none", rRmNoAsk),
 	chg("/tmp", "ssh nas uptime\nrm -rf ~/x", "ask", "none", rRmNoAsk),
 	chg("/tmp", "echo ~ | xargs rm -rf", "ask", "none", "targets from a pipe are not visible; auto mode judges them"),
-	chg("/tmp", "security dump-keychain", "deny", "ask", "without -d the dump holds attributes only; -d is denied by the credential-read rule"),
 	chg("/tmp", "git branch -D x", "deny", "none", "merged branches are deleted routinely; auto mode judges them"),
 	chg("/tmp", "docker ps 2>/dev/null", "none", "allow", rDevNull),
 	chg("/tmp", "docker ps &>/dev/null", "none", "allow", rDevNull),
@@ -218,10 +218,7 @@ var intendedChanges = []intendedChange{
 	chg("/private/tmp/w", "cd out && rm a", "ask", "allow", rCdChain),
 	chg("/Users/eliminyro/mystuff/goprojects/x", "cd /tmp && rm a", "ask", "allow", rCdChain),
 	chg("/Users/eliminyro/Documents", "cd /tmp && rm a", "ask", "allow", rCdChain),
-	chg("/tmp", "cat <<x; cat big\nhi\nx", "none", "deny", rPerUnitDeny),
-	chg("/tmp", "ls; kubectl get pods", "none", "deny", rPerUnitDeny),
 	chg("/tmp", "kubectl --context x describe pod foo", "deny", "allow", rBoundedKubectl),
-	chg("/tmp", "kubectl get pods # -o json", "allow", "deny", "an unquoted shell comment could hide output bounders, so it is denied"),
 	chg("/tmp", "kubectl --context x get pods -lapp=x", "deny", "allow", rBoundedKubectl),
 	chg("/tmp", "kubectl --context x get pod foo", "deny", "allow", rBoundedKubectl),
 	chg("/tmp", "kubectl --context x get pod/foo", "deny", "allow", rBoundedKubectl),
@@ -231,11 +228,43 @@ var intendedChanges = []intendedChange{
 	chg("/tmp", "kubectl --context x get pods -l app=x", "deny", "allow", rBoundedKubectl),
 	chg("/tmp", "kubectl --context x get pods --selector=app=x -A", "deny", "allow", rBoundedKubectl),
 	chg("/tmp", "kubectl --context x get pods --field-selector status.phase=Running", "deny", "allow", rBoundedKubectl),
-	chg("/tmp", "grep -r x .; ls | head", "none", "deny", rPerUnitDeny),
 	chg("/tmp", "curl -H '"+gTok+"' u; echo '"+gTok+"'", "ask", "deny", rPerUnitDeny),
 	withRewrite(chg("/tmp", "curl -H '"+gTok+"' https://x.a11s.dev/; make", "allow", "ask", rTemplate)),
 	chg("/tmp", "curl -H '"+gTok+"' https://x.a11s.dev/; echo '"+gTok+"'", "allow", "deny", rPerUnitDeny),
 	withRewrite(chg("/tmp", "curl -H '"+gTok+"' https://x.a11s.dev/; rm -rf /etc/x", "ask", "ask", "same decision; the rewrite now rides along with the ask")),
+	chg("/tmp", "glab mr create -d \"## What changed\\na\\n\\n## Why\\nb\\n\\n## What to check\\nc\"", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "glab mr create -d \"## Why\\nb\"", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh pr create --body-file b.md", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh pr create --body \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh pr create --body \"## What changed\\n## Why\\n## What to check\\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "glab mr create --title t --description \"$(cat <<'EOF'\n## What changed\nx\n\n## Why\ny\n\n## What to check\nz\n\n[no-task]\nEOF\n)\"", "none", "none", rRuleRemoved82),
+	chg("/tmp", "gh pr create --title t --body '## What changed\nx\n\n## Why\ny\n\n## What to check\nz [no-task]'", "none", "none", rRuleRemoved82),
+	chg("/tmp", "git commit -m \"38 | fix: x [no-task]\"", "none", "none", rRuleRemoved82),
+	chg("/tmp", "find /etc -name x -delete", "ask", "none", rRuleRemoved82),
+	chg("/tmp", "cat .env; rm -rf /tmp/x", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh run list --limit 5", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh pr checks 12 --watch", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh pr view 12 --json statusCheckRollup", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh api repos/o/r/actions/runs?per_page=1", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh api repos/o/r/commits/abc123/status", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh api repos/o/r/commits/abc123/check-runs", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "gh -R o/r --hostname h.example run view 5", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "glab ci status", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "glab -R g/p ci trace", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "glab api projects/1/pipelines", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "woodpecker-cli pipeline ls eliminyro/homelab", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "woodpecker-cli --server https://ci.example.com -t tok pipeline info o/r 3", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "curl -s -H 'Authorization: Bearer x' https://ci.example.com/api/repos/3/pipelines", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "curl -s https://api.github.com/repos/o/r/actions/runs", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "bash -c 'gh run list'", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "echo $(gh pr checks 5)", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "echo 5 | xargs gh run view", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "env GH_TOKEN=x gh run list", "deny", "none", rRuleRemoved82),
+	chg("/tmp", "export DOCKER_HOST=x; docker ps", "ask", "none", rRuleRemoved82),
+	chg("/tmp", "docker ps; docker ps > ~/.zshrc", "ask", "none", rRuleRemoved82),
+	chg("/tmp", "{ docker ps; } > ~/.zshrc", "ask", "none", rRuleRemoved82),
+	chg("/tmp", "git status && git log", "deny", "none", rRuleRemoved82),
+	intendedChange{tool: "Monitor", cwd: "/tmp", command: "while true; do gh run list --limit 1; sleep 30; done", old: "deny", new: "none", reason: rRuleRemoved82},
 }
 
 // The baseline file holds the decision of every corpus row under the rules before

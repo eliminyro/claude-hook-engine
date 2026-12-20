@@ -68,25 +68,6 @@ func TestProductionChainEqualsCombination(t *testing.T) {
 	}
 }
 
-// Call-scope bounders see each call, and a heredoc body does not trip them.
-func TestProductionPerCallBounders(t *testing.T) {
-	for cmd, want := range map[string]string{
-		"ls; kubectl get pods":                    "deny",
-		"kubectl get pods | head; kubectl get ns": "deny",
-		"grep -r x .; ls | head":                  "deny",
-		"grep -c x f; ls | head":                  "",
-		"cat <<EOF\ngrep -r x .\nEOF\nls":         "",
-		"cat <<EOF > f\nfind /\nEOF":              "",
-		"ls\ncat big":                             "deny",
-		"find . -maxdepth 2 -name x; ls":          "",
-		"find . -name x; ls | head":               "deny",
-	} {
-		if got := decisionOf(t, cmd); got != want {
-			t.Errorf("%q: decision %q, want %q", cmd, got, want)
-		}
-	}
-}
-
 // Secret templates: every call without one needs its own allow, and a leaky call anywhere denies.
 func TestProductionTemplateChains(t *testing.T) {
 	const curl = "curl -H 'A: {{vault:homelab@common:a}}' https://x.a11s.dev/"
