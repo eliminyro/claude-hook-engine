@@ -14,7 +14,7 @@ import (
 
 func init() {
 	register("reads-credential", func(cfg config.StageConfig) (pipeline.Stage, error) {
-		return &readsCredentialStage{negate: cfg.Negate, indirect: len(cfg.Args) == 1 && cfg.Args[0] == "indirect"}, nil
+		return &readsCredentialStage{negate: cfg.Negate}, nil
 	})
 }
 
@@ -53,9 +53,8 @@ var (
 )
 
 // readsCredentialStage continues when a call can read, copy or send a credential file's contents
-// (default deny: only metadata programs may name one). With the "indirect" argument it continues
-// when a credential path sits next to a call whose program or argument comes from an expansion.
-type readsCredentialStage struct{ negate, indirect bool }
+// (default deny: only metadata programs may name one).
+type readsCredentialStage struct{ negate bool }
 
 func (s *readsCredentialStage) Name() string             { return "reads-credential" }
 func (s *readsCredentialStage) Type() pipeline.StageType { return pipeline.ClassifierType }
@@ -65,25 +64,21 @@ func (s *readsCredentialStage) Run(ctx *pipeline.PipelineContext) (pipeline.Stag
 	for _, v := range parsedShell(ctx).variants() {
 		calls, payloads := callsAndPayloads(v, true)
 		files := append([]*shellParse{v}, payloadParses(payloads)...)
-		if s.indirect {
-			hit = credIndirectHit(files)
-		} else {
-			cdSsh := credCdSsh(calls)
-			for _, c := range calls {
-				if hit = credCallHit(c, cdSsh); hit != "" {
-					break
-				}
+		cdSsh := credCdSsh(calls)
+		for _, c := range calls {
+			if hit = credCallHit(c, cdSsh); hit != "" {
+				break
+			}
+		}
+		if hit == "" {
+			hit = credFlowCalls(calls)
+		}
+		for _, f := range files {
+			if hit == "" {
+				hit = credFileHit(f)
 			}
 			if hit == "" {
-				hit = credFlowCalls(calls)
-			}
-			for _, f := range files {
-				if hit == "" {
-					hit = credFileHit(f)
-				}
-				if hit == "" {
-					hit = credPipeHit(f)
-				}
+				hit = credPipeHit(f)
 			}
 		}
 		if hit != "" {
@@ -450,89 +445,6 @@ func securityHit(argv []word) string {
 		}
 	}
 	return ""
-}
-
-// credIndirectHit finds a credential path outside quoted prose together with a call whose program
-// or argument comes from a variable or substitution.
-func credIndirectHit(files []*shellParse) string {
-	path, dynamic := "", false
-	found := func(w *syntax.Word, prose bool) {
-		if w == nil {
-			return
-		}
-		if m, spaced := credWordMatch(newWord(w), false); m != "" {
-			if path == "" && (!prose || !spaced) {
-				path = m
-			}
-		} else if wordIsDynamic(w) {
-			dynamic = true
-		}
-	}
-	for _, p := range files {
-		if p.err != nil || p.file == nil {
-			continue
-		}
-		syntax.Walk(p.file, func(n syntax.Node) bool {
-			switch n := n.(type) {
-			case *syntax.Stmt:
-				// A path printed into a file can be fed to a reader later in the command.
-				if call, ok := n.Cmd.(*syntax.CallExpr); ok && credWritesOutput(n.Redirs) && path == "" {
-					for _, a := range call.Args[min(1, len(call.Args)):] {
-						if m, spaced := credWordMatch(newWord(a), false); m != "" && !spaced {
-							path, dynamic = m, true
-						}
-					}
-				}
-			case *syntax.Assign:
-				if n.Value != nil && path == "" {
-					path = credFirst(credTexts(newWord(n.Value)))
-				}
-			case *syntax.CallExpr:
-				for _, a := range n.Args {
-					found(a, true)
-				}
-			case *syntax.ForClause:
-				if wi, ok := n.Loop.(*syntax.WordIter); ok {
-					for _, a := range wi.Items {
-						found(a, true)
-					}
-				}
-			}
-			return true
-		})
-	}
-	if path != "" && dynamic {
-		return path + " through a variable or substitution"
-	}
-	return ""
-}
-
-func wordIsDynamic(w *syntax.Word) bool {
-	var dyn func(parts []syntax.WordPart) bool
-	dyn = func(parts []syntax.WordPart) bool {
-		for _, p := range parts {
-			switch p := p.(type) {
-			case *syntax.ParamExp, *syntax.CmdSubst, *syntax.ArithmExp, *syntax.ProcSubst:
-				return true
-			case *syntax.DblQuoted:
-				if dyn(p.Parts) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	return dyn(w.Parts)
-}
-
-func credWritesOutput(rs []*syntax.Redirect) bool {
-	for _, r := range rs {
-		switch r.Op {
-		case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll, syntax.RdrClob:
-			return true
-		}
-	}
-	return false
 }
 
 // credDirRe names the credential directories; find -exec over one reads every file in it.

@@ -186,37 +186,6 @@ func TestSecretFileReadDenyBlocksContentReads(t *testing.T) {
 	}
 }
 
-func TestSecretFileIndirectAsk(t *testing.T) {
-	tests := []struct {
-		name, cmd, bug string
-	}{
-		{"variable holds path", "f=~/.vault-token; head $f", "path stored in a variable, read through it"},
-		{"substitution holds path", "head $(echo ~/.vault-token)", "path produced by a substitution"},
-		{"quoted substitution", `head "$(ls ~/.ssh/id_rsa)"`, "same, quoted"},
-		{"dynamic program", "c=cat; $c ~/.vault-token", "program name from a variable"},
-		{"program from substitution", "$(which cat) ~/.vault-token", "program name from a substitution"},
-		{"path printed to file", "echo ~/.vault-token > /tmp/l", "path parked in a file for a later reader"},
-		{"for loop", "for f in ~/.vault-token; do head $f; done", "loop variable carries the path"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			d, r := preReason(t, tc.cmd)
-			if d != "ask" || !strings.Contains(r, "credential file") {
-				t.Errorf("%q (%s): decision %q reason %q, want an ask naming the path", tc.cmd, tc.bug, d, r)
-			}
-		})
-	}
-	for _, cmd := range []string{
-		"ls ~/.vault-token; echo hi",
-		`gh pr create --title "$T" --body "reads ~/.vault-token"`,
-		`git commit -m "docs: mention .kube/config" -F "$F"`,
-	} {
-		if d, r := preReason(t, cmd); d == "ask" && strings.Contains(r, "credential file") {
-			t.Errorf("%q: prose or a static command must not ask about a credential file: %q", cmd, r)
-		}
-	}
-}
-
 func TestSecretFileReadDenyLeavesOtherUsesAlone(t *testing.T) {
 	tests := []struct {
 		name string

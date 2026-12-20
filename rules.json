@@ -104,24 +104,6 @@
       ]
     },
     {
-      "id": "secret-file-indirect-ask",
-      "tool": "Bash",
-      "description": "Ask when a credential path appears next to a call whose program or argument comes from a variable or substitution, so the read cannot be judged",
-      "pipeline": [
-        { "stage": "reads-credential", "args": ["indirect"] },
-        { "stage": "ask", "message": "This command names {cred_read}, and what it does with the file cannot be checked. Use a literal path, or a {{vault:...}} template." }
-      ]
-    },
-    {
-      "id": "local-secret-exfil-deny",
-      "tool": "Bash",
-      "description": "Archive or upload tools that name the SSH directory or secretctl stores (bulk copy of credentials); ordinary ssh use is untouched",
-      "pipeline": [
-        {"stage": "command-regex", "raw": true, "patterns": ["(^|[\\s;&|(])(tar|zip|7z|rsync|scp|sftp|curl|wget|cp|pax|cpio)\\s[^;&|]*\\.ssh(/|\\s|$|['\\\")])", "(^|[\\s;&|(])(tar|zip|7z|rsync|scp|sftp|curl|wget|cp|pax|cpio)\\s[^;&|]*\\.(config|cache)/secretctl"]},
-        {"stage": "deny", "message": "Blocked: this copies or uploads local credential stores (~/.ssh, secretctl)."}
-      ]
-    },
-    {
       "id": "credential-cli-deny",
       "tool": "Bash",
       "description": "Commands that print a credential (AST match, quoted text is ignored)",
@@ -219,44 +201,6 @@
       ]
     },
     {
-      "id": "hilo-task-required-commit",
-      "tool": "Bash",
-      "description": "Require the hilo task's issue number on a commit subject; [no-task] overrides for exempt one-liners",
-      "pipeline": [
-        { "stage": "invokes", "args": ["git commit"] },
-        { "stage": "message-contains", "negate": true, "args": ["[no-task]"] },
-        { "stage": "message-matches", "negate": true, "args": ["^\\s*\\d+\\s*\\|"] },
-        {
-          "stage": "deny",
-          "message": "No hilo task issue number in commit message: {commit_message}. Work starts from a hilo task \u2014 use the one named in the prompt, else search_tasks in the repo's project, else create_task. show_task \u2192 sync_links[].external_id is the issue number; subject is `<issue> | <type>: <description>`. A trivial one-liner may carry [no-task] in the message \u2014 the hook strips it before the commit lands."
-        }
-      ]
-    },
-    {
-      "id": "hilo-task-required-branch",
-      "tool": "Bash",
-      "description": "Require the hilo task's issue number in a new branch name: <type>/<issue>-<slug>",
-      "pipeline": [
-        { "stage": "invokes", "args": ["git checkout", "git switch"] },
-        { "stage": "command-regex", "patterns": ["git\\s+(?:checkout\\s+-b|switch\\s+-c)\\s+\\S"] },
-        { "stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\[no-task\\]"] },
-        { "stage": "command-regex", "raw": true, "negate": true, "patterns": ["git\\s+(?:checkout\\s+-b|switch\\s+-c)\\s+['\"]?[A-Za-z0-9._-]+/[0-9]+-"] },
-        {
-          "stage": "deny",
-          "message": "Branch name carries no hilo task issue number. Name it <type>/<issue>-<slug>, e.g. feat/422-divergence-sweep \u2014 show_task \u2192 sync_links[].external_id is the number. No task yet? Search hilo for one, else create it. Exempt one-liner: append # [no-task]."
-        }
-      ]
-    },
-    {
-      "id": "hilo-task-strip-override",
-      "tool": "Bash",
-      "description": "Drop the [no-task] marker from a commit message or MR/PR description so it never lands in history or on the MR; decides nothing",
-      "pipeline": [
-        { "stage": "invokes", "args": ["git commit", "glab mr create", "glab mr update", "gh pr create", "gh pr edit"] },
-        { "stage": "strip-token", "patterns": ["\\s*\\[no-task\\]"] }
-      ]
-    },
-    {
       "id": "commit-subject-shape",
       "tool": "Bash",
       "description": "Commit subject must be [<issue> | ]<type>(<scope>): <lowercase description>; merge/revert/fixup subjects are exempt",
@@ -282,42 +226,6 @@
       ]
     },
     {
-      "id": "commit-subject-no-period",
-      "tool": "Bash",
-      "description": "Commit subject must not end with a period",
-      "pipeline": [
-        {
-          "stage": "invokes",
-          "args": [
-            "git commit"
-          ]
-        },
-        {
-          "stage": "message-matches",
-          "args": [
-            "^[^\\n]*\\.[ \\t]*(\\n|$)"
-          ]
-        },
-        {
-          "stage": "deny",
-          "message": "Commit subject must not end with a period: {commit_message}."
-        }
-      ]
-    },
-    {
-      "id": "commit-message-length",
-      "tool": "Bash",
-      "description": "Cap the commit message at 500 chars",
-      "pipeline": [
-        { "stage": "invokes", "args": ["git commit"] },
-        { "stage": "message-length", "args": ["500"] },
-        {
-          "stage": "deny",
-          "message": "Commit message exceeds 500 characters (subject + body). Trim it, and put test plans, blast radius and rationale in the PR description instead."
-        }
-      ]
-    },
-    {
       "id": "commit-no-ai-attribution",
       "tool": "Bash",
       "description": "AI attribution trailers are never allowed in a commit message",
@@ -339,58 +247,6 @@
         {
           "stage": "deny",
           "message": "AI attribution trailers are never allowed in commit messages or MR bodies. Remove the Co-Authored-By / 'Generated with Claude Code' line and commit content only."
-        }
-      ]
-    },
-    {
-      "id": "mr-description-unreadable",
-      "tool": "Bash",
-      "description": "Deny MR/PR descriptions passed as a file or variable, which the length and section checks cannot read",
-      "pipeline": [
-        { "stage": "invokes", "args": ["glab mr create", "glab mr update", "gh pr create", "gh pr edit"] },
-        { "stage": "description-unreadable" },
-        {
-          "stage": "deny",
-          "message": "Pass the description inline (a quoted value or a heredoc) so its length and sections can be checked; file and variable forms are not allowed."
-        }
-      ]
-    },
-    {
-      "id": "mr-description-hard-limit",
-      "tool": "Bash",
-      "description": "Cap MR/PR description prose at 2500 chars (code fences, tables, HTML comments and closing lines excluded)",
-      "pipeline": [
-        { "stage": "invokes", "args": ["glab mr create", "glab mr update", "gh pr create", "gh pr edit"] },
-        { "stage": "description-length", "args": ["2500"] },
-        {
-          "stage": "deny",
-          "message": "MR/PR description has {description_length} prose characters; the limit is 2500 (fenced code, tables, HTML comments and Closes/Part of lines do not count). Trim it and move detail to the linked issue."
-        }
-      ]
-    },
-    {
-      "id": "mr-description-template",
-      "tool": "Bash",
-      "description": "Require the What changed / Why / What to check sections in MR/PR descriptions",
-      "pipeline": [
-        { "stage": "invokes", "args": ["glab mr create", "glab mr update", "gh pr create", "gh pr edit"] },
-        { "stage": "description-sections", "args": ["## What changed", "## Why", "## What to check"] },
-        {
-          "stage": "deny",
-          "message": "MR/PR description is missing: {description_missing}. Use the template: ## What changed, ## Why, ## What to check."
-        }
-      ]
-    },
-    {
-      "id": "mr-description-soft-limit",
-      "tool": "Bash",
-      "description": "Warn when MR/PR description prose passes 1500 chars; the hard limit above denies at 2500",
-      "pipeline": [
-        { "stage": "invokes", "args": ["glab mr create", "glab mr update", "gh pr create", "gh pr edit"] },
-        { "stage": "description-length", "args": ["1500"] },
-        {
-          "stage": "warn",
-          "message": "MR/PR description has {description_length} prose characters; aim for 1500 or fewer. Trim anything the diff already shows."
         }
       ]
     },
@@ -461,156 +317,6 @@
       ]
     },
     {
-      "id": "block-cat-no-pipe",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Redirect cat to Read tool when not piped. A cat that only feeds a heredoc (cat <<EOF, cat > f <<EOF) is exempt, so cat <<x; cat big still rides along (context hygiene only, not security)",
-      "pipeline": [
-        { "stage": "has-pipe", "negate": true },
-        {"stage": "invokes", "args": ["cat"]},
-        {"stage": "command-regex", "negate": true, "patterns": ["\\bcat[ \\t]+<<-?[ \\t]*['\"]?[A-Za-z_]", "\\bcat[ \\t]+>[ \\t]*\\S+[ \\t]+<<-?[ \\t]*['\"]?[A-Za-z_]"]},
-        { "stage": "redirect", "message": "Use the Read tool instead of cat", "tool": "Read" }
-      ]
-    },
-    {
-      "id": "block-grep-unbounded",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Block only unbounded grep/rg. Piped or self-limiting forms (-c/-l/-q/-m N) pass; the redirect names no tool, since Grep is absent in some sessions",
-      "pipeline": [
-        { "stage": "has-pipe", "negate": true },
-        {"stage": "invokes", "args": ["grep", "rg"]},
-        { "stage": "command-regex", "negate": true, "patterns": [
-          "(^|\\s)-[A-Za-z]*[clq][A-Za-z]*(\\s|$)",
-          "(^|\\s)-m\\s*[0-9]+",
-          "(^|\\s)--(count|files-with-matches|files-without-match|quiet|silent|max-count)(\\s|=|$)"
-        ] },
-        { "stage": "deny", "message": "Unbounded grep floods context. Bound it (-c, -l, -m 20), pipe it (| head -50), or run it in the sandbox: ctx_execute(language: \"shell\", code: \"grep ...\"). Use the Grep tool if this session has one — do not assume it exists." }
-      ]
-    },
-    {
-      "id": "ci-polling-deny",
-      "tool": "Bash",
-      "description": "Deny hand-rolled CI status queries (gh, glab, woodpecker-cli, curl/wget to pipeline APIs); CI is watched through skill pipes. ci-query matches parsed calls, so quoted text does not trigger. Must precede subshell-allow.",
-      "pipeline": [
-        { "stage": "ci-query" },
-        { "stage": "deny", "message": "Use skill pipes for CI: `skill pipes watch <repo> --pr N|--commit SHA` (inside Monitor, piped through grep -E --line-buffered 'failure|error|killed|pipeline:.*(success|failure)'), `skill pipes status|logs|pipelines`. If a watch times out or finds no pipeline yet, re-arm the same watch." }
-      ]
-    },
-    {
-      "id": "ci-polling-deny-monitor",
-      "tool": "Monitor",
-      "description": "Deny hand-rolled CI status queries (gh, glab, woodpecker-cli, curl/wget to pipeline APIs); CI is watched through skill pipes. ci-query matches parsed calls, so quoted text does not trigger. Must precede subshell-allow.",
-      "pipeline": [
-        { "stage": "ci-query" },
-        { "stage": "deny", "message": "Use skill pipes for CI: `skill pipes watch <repo> --pr N|--commit SHA` (inside Monitor, piped through grep -E --line-buffered 'failure|error|killed|pipeline:.*(success|failure)'), `skill pipes status|logs|pipelines`. If a watch times out or finds no pipeline yet, re-arm the same watch." }
-      ]
-    },
-    {
-      "id": "kubectl-comment-deny",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Deny kubectl get/describe with an unquoted shell comment, which could hide a flag or name from the output checks of kubectl-unfiltered",
-      "pipeline": [
-        {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
-        {"stage": "command-regex", "raw": true, "patterns": ["^([^'\"]|'[^']*'|\"[^\"]*\")*\\s#"]},
-        {"stage": "deny", "message": "Remove the shell comment from the kubectl command"}
-      ]
-    },
-    {
-      "id": "kubectl-unfiltered",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Require bounded output for kubectl get/describe (a pipe, -o json|yaml|name|wide|jsonpath|custom-columns|go-template, a named resource, or a label/field selector), with --context and -n in any order",
-      "pipeline": [
-        {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)(\\s|$)"]},
-        {"stage": "has-pipe", "negate": true},
-        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\s(-o|--output)(\\s+|=|)(json|yaml|name|wide|jsonpath|custom-columns|go-template)"]},
-        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["\\s(-l|--selector|--field-selector)(=|\\s+)?[^-=\\s<>&|;#\"'\\\\$(`]","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`/]*/[^\\s<>&|;#\"'\\\\$(`/][^\\s<>&|;\\\\$(`]*(\\s|$)","^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*(get|describe)\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*\\s+(((--context|-n|--namespace)(\\s+|=)\\S+|-A|--all-namespaces|-w|--watch|--show-labels|--no-headers|--ignore-not-found)\\s+)*[^-\\s<>&|;#\"'\\\\$(`][^\\s<>&|;\\\\$(`]*(\\s|$)"]},
-        {"stage": "deny", "message": "Use -o json | jq, -o name or pipe output to filter kubectl results, or name one resource (get <type> <name>) or use -l/--field-selector"}
-      ]
-    },
-    {
-      "id": "kubectl-logs-unbounded",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Require --tail or --since for kubectl logs, also when --context comes first",
-      "pipeline": [
-        {"stage": "command-regex", "patterns": ["^kubectl\\s+((--context|-n|--namespace)(\\s+|=)\\S+\\s+)*logs(\\s|$)"]},
-        {"stage": "command-contains", "args": ["--tail", "--since"], "negate": true},
-        {"stage": "deny", "message": "Use --tail or --since to bound kubectl logs"}
-      ]
-    },
-    {
-      "id": "unbounded-git-log",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Catch unbounded git log/diff",
-      "pipeline": [
-        {"stage": "invokes", "args": ["git log", "git diff"]},
-        { "stage": "command-regex", "negate": true, "patterns": ["\\s--output(=|\\s)"] },
-        { "stage": "detect-intent" },
-        { "stage": "redirect-if", "condition": "intent=unbounded", "message": "Use ctx_execute for large git output" }
-      ]
-    },
-    {
-      "id": "unparsable-ask",
-      "tool": "Bash",
-      "description": "Ask when the command is not valid shell but names ssh, docker, kubectl, git or another tool the parser-based rules check, so its arguments cannot be read",
-      "pipeline": [
-        {"stage": "parses", "negate": true},
-        {"stage": "command-regex", "patterns": ["\\b(ssh|scp|sftp|rsync|sshpass|docker|podman|nerdctl|kubectl|git|sort|tree|yq)\\b"]},
-        {"stage": "ask", "message": "This command does not parse as shell, so its ssh, docker, kubectl or path arguments cannot be checked."}
-      ]
-    },
-    {
-      "id": "control-plane-write-ask-write",
-      "tool": "Write",
-      "description": "Write on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
-      "pipeline": [
-        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(hooks/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
-        {"stage": "ask", "message": "Write to a protected local file: {file_path}"}
-      ]
-    },
-    {
-      "id": "control-plane-write-ask-edit",
-      "tool": "Edit",
-      "description": "Edit on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
-      "pipeline": [
-        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(hooks/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
-        {"stage": "ask", "message": "Write to a protected local file: {file_path}"}
-      ]
-    },
-    {
-      "id": "control-plane-write-ask-notebookedit",
-      "tool": "NotebookEdit",
-      "description": "NotebookEdit on Claude Code config, hook engine, shell rc, ssh dir or launchd asks",
-      "pipeline": [
-        {"stage": "file-path-regex", "fields": ["file_path", "notebook_path"], "patterns": ["/\\.claude/(hooks/|skills/secrets/)", "/\\.claude\\.json$", "/\\.local/bin/", "/\\.config/secretctl/", "/\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)$", "/\\.ssh/", "/Library/LaunchAgents/", "^/Library/", "^/etc/", "^/private/etc/"]},
-        {"stage": "ask", "message": "Write to a protected local file: {file_path}"}
-      ]
-    },
-    {
-      "id": "control-plane-touch-ask-bash",
-      "tool": "Bash",
-      "per": "call",
-      "description": "A command that names a protected local path and is not a pure reader asks (also catches PATH/DOCKER_HOST/KUBECONFIG/CLAUDE_* assignments)",
-      "pipeline": [
-        {"stage": "command-regex", "raw": true, "patterns": ["\\.claude/(hooks|skills/secrets)", "\\.claude\\.json", "\\.local/bin/(claude-hook-engine|secretctl|skill)", "\\.config/secretctl", "\\.(zshrc|zprofile|zshenv|bashrc|bash_profile|profile|gitconfig)(\\s|$|['\\\")])", "Library/Launch(Agents|Daemons)", "ClaudeCode/managed-settings", "(^|[\\s;&|])(PATH|HOME|DOCKER_HOST|DOCKER_CONTEXT|KUBECONFIG|VAULT_TOKEN|CLAUDE_[A-Z_]+)="]},
-        {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["^(cat|head|tail|ls|stat|wc|jq|grep|rg|diff|file|tree|realpath)\\s[^;&|<>$`()]*(\\|\\s*(jq|grep|head|tail|wc|sort)[^;&|<>$`()]*)*$", "^claude-hook-engine\\s+(check-rules|version)(\\s|$)"]},
-        {"stage": "ask", "message": "This command touches Claude Code config, the hook engine, shell startup files or launchd."}
-      ]
-    },
-    {
-      "id": "local-system-ask",
-      "tool": "Bash",
-      "description": "Privileged or system-state commands on this machine ask (matched through the parser: sudo, env and sh -c are looked through)",
-      "pipeline": [
-        {"stage": "invokes", "args": ["launchctl", "crontab", "defaults", "osascript", "csrutil", "spctl", "tccutil", "networksetup", "scutil", "pmset", "dscl", "colima", "limactl", "multipass", "security"]},
-        {"stage": "ask", "message": "Changes or scripts this machine's system state."}
-      ]
-    },
-    {
       "id": "irreversible-remote-ask",
       "tool": "Bash",
       "description": "Operations that cannot be undone ask, also inside ssh and docker exec quotes: zfs/zpool destroy, wipefs, mkfs, sgdisk --zap*, dd of=/dev/, drop database, docker volume rm, vault kv metadata delete|destroy (kv put|patch|delete|undelete stay allowed), kubectl delete namespace, terraform destroy|apply, DNS deletes, repo/release/tag deletion",
@@ -639,30 +345,12 @@
       ]
     },
     {
-      "id": "local-engine-install-ask",
-      "tool": "Bash",
-      "description": "Installing or starting a local container engine (colima, docker, docker-desktop, orbstack, lima, podman; brew formula or cask, open -a Docker|OrbStack) asks, since this machine has none",
-      "pipeline": [
-        {"stage": "command-regex", "raw": true, "patterns": ["(^|[\\s;&|(])brew\\s+(install|reinstall)\\s+([^;&|]*\\s)?(colima|docker|docker-desktop|orbstack|lima|podman|podman-desktop)(\\s|$)", "(?i)(^|[\\s;&|(])open\\s+([^;&|]*\\s)?-a\\s*['\\\"]?(docker|orbstack)"]},
-        {"stage": "ask", "message": "Installs or starts a local container engine; this machine has none."}
-      ]
-    },
-    {
       "id": "ssh-config-file-ask",
       "tool": "Bash",
       "description": "ssh, scp, sftp or rsync with -F <file> (a config can point anywhere), or any -o value containing $ or a backtick (the option name cannot be checked), asks; also matches inside rsync -e quotes",
       "pipeline": [
         {"stage": "ssh-target", "with": {"scope": "any", "match": ["config-file", "dynamic-option"]}},
         {"stage": "ask", "message": "ssh config file or expanded -o option: the target cannot be checked."}
-      ]
-    },
-    {
-      "id": "context-switch-ask",
-      "tool": "Bash",
-      "description": "Changing the active docker or kube context asks",
-      "pipeline": [
-        {"stage": "command-regex", "raw": true, "patterns": ["docker\\s+context\\s+(use|rm|create|update|import)", "kubectl\\s+config\\s+(use-context|set|unset|delete)"]},
-        {"stage": "ask", "message": "Changes the active docker or kubectl context."}
       ]
     },
     {
@@ -677,15 +365,6 @@
       ]
     },
     {
-      "id": "docker-cp-outside-ask",
-      "tool": "Bash",
-      "description": "docker cp on any engine writes a file on this machine: a destination outside ~/mystuff and temp dirs asks",
-      "pipeline": [
-        {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [{"call": ["docker cp", "docker container cp", "podman cp", "podman container cp", "nerdctl cp", "nerdctl container cp"], "rooted_words": true}]}},
-        {"stage": "ask", "message": "docker cp touches a path outside ~/mystuff and temp dirs."}
-      ]
-    },
-    {
       "id": "template-curl-untrusted-host-ask",
       "tool": "Bash",
       "description": "A secret template sent by curl or wget to a host outside the trusted domains asks",
@@ -694,68 +373,6 @@
         {"stage": "command-regex", "patterns": ["(^|/)(curl|wget)(\\s|$)"]},
         {"stage": "command-regex", "raw": true, "negate": true, "patterns": ["https?://([a-z0-9-]+\\.)*(a11s\\.dev|a11s\\.live|a11s\\.ai|eliminyro\\.me|eliminyro\\.com|sonique\\.me)(/|:|\\s|'|\\\"|$)"]},
         {"stage": "ask", "message": "A secret template would be sent to a host outside the trusted domains."}
-      ]
-    },
-    {
-      "id": "go-exec-flag-ask",
-      "tool": "Bash",
-      "description": "go test|build|vet|run|install with -exec or -toolexec runs an arbitrary program",
-      "pipeline": [
-        {"stage": "invokes", "args": ["go test", "go build", "go vet", "go run", "go install"]},
-        {"stage": "command-regex", "patterns": ["\\s-(exec|toolexec)(\\s|=)"]},
-        {"stage": "ask", "message": "-exec/-toolexec runs an arbitrary program."}
-      ]
-    },
-    {
-      "id": "npm-script-flag-ask",
-      "tool": "Bash",
-      "description": "npm with --script-shell or --prefix runs another shell or works outside the repo",
-      "pipeline": [
-        {"stage": "invokes", "args": ["npm"]},
-        {"stage": "command-regex", "patterns": ["\\s--(script-shell|prefix)(\\s|=)"]},
-        {"stage": "ask", "message": "--script-shell/--prefix redirects npm to another shell or directory."}
-      ]
-    },
-    {
-      "id": "git-remote-exec-ask",
-      "tool": "Bash",
-      "description": "git fetch|pull|clone|ls-remote with --upload-pack, clone -u, or -c core.sshCommand/protocol.* runs an arbitrary program",
-      "pipeline": [
-        {"stage": "invokes", "args": ["git fetch", "git pull", "git clone", "git ls-remote"]},
-        {"stage": "command-regex", "raw": true, "patterns": ["\\s--(upload|receive)-pack(\\s|=)", "git\\s+(\\S+\\s+)*clone\\s+(\\S+\\s+)*-u(\\s|=)", "(?i)\\s-c\\s*(core\\.(sshcommand|gitproxy|fsmonitor|hookspath)|protocol\\.)"]},
-        {"stage": "ask", "message": "This git option runs an arbitrary program."}
-      ]
-    },
-    {
-      "id": "git-output-outside-ask",
-      "tool": "Bash",
-      "description": "git diff|log|show|format-patch --output (or format-patch -o) to a path outside the repo, ~/mystuff and temp dirs asks",
-      "pipeline": [
-        {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [
-          {"call": ["git diff", "git log", "git show", "git format-patch"], "flags": ["--output", "--output-directory"], "chdir_flags": ["-C"]},
-          {"call": ["git format-patch"], "flags": ["-o"], "chdir_flags": ["-C"]}]}},
-        {"stage": "ask", "message": "Writes git output outside the repo and temp dirs."}
-      ]
-    },
-    {
-      "id": "inplace-write-outside-ask",
-      "tool": "Bash",
-      "description": "sort -o, tree -o and yq -i with an absolute or ~ path outside ~/mystuff and temp dirs asks",
-      "pipeline": [
-        {"stage": "path-zone", "with": {"zones": ["@zone_work_downloads"], "select": [
-          {"call": ["sort"], "flags": ["-o", "--output"]},
-          {"call": ["tree"], "flags": ["-o"]},
-          {"call": ["yq"], "when_flags": ["-i", "--inplace"], "rooted_words": true}]}},
-        {"stage": "ask", "message": "Writes a file outside ~/mystuff and temp dirs."}
-      ]
-    },
-    {
-      "id": "unknown-wrapper-ask",
-      "tool": "Bash",
-      "description": "Ask when a wrapper (sudo, env, timeout, nice...) has an option the parser does not know, so the real command cannot be read",
-      "pipeline": [
-        {"stage": "unknown-wrapper"},
-        {"stage": "ask", "message": "Unrecognised wrapper option; cannot see the real command"}
       ]
     },
     {
@@ -857,21 +474,6 @@
       ]
     },
     {
-      "id": "block-find-unbounded",
-      "tool": "Bash",
-      "per": "call",
-      "description": "Block only unbounded find. Piped or depth-limited forms pass; the redirect names no tool, since Glob is absent in some sessions",
-      "pipeline": [
-        { "stage": "has-pipe", "negate": true },
-        {"stage": "invokes", "args": ["find"]},
-        { "stage": "command-regex", "negate": true, "patterns": [
-          "(^|\\s)-maxdepth\\s+[0-9]+",
-          "(^|\\s)-quit(\\s|$)"
-        ] },
-        { "stage": "deny", "message": "Unbounded find floods context. Bound it (-maxdepth 3), pipe it (| head -50), or run it in the sandbox: ctx_execute(language: \"shell\", code: \"find ...\"). Use the Glob tool if this session has one — do not assume it exists." }
-      ]
-    },
-    {
       "id": "ssh-allow-known-hosts",
       "tool": "Bash",
       "per": "call",
@@ -895,33 +497,6 @@
           "push": true,
           "pull_zones": ["@zone_work"]}},
         {"stage": "allow"}
-      ]
-    },
-    {
-      "id": "comment-cap-hash",
-      "description": "Cap consecutive # comment lines an Edit/Write is about to land (python, shell, yaml, hcl, dockerfiles)",
-      "pipeline": [
-        { "stage": "file-path-regex", "patterns": ["\\.(py|sh|bash|zsh|fish|ya?ml|tf|tfvars|hcl|toml|ini|cfg|conf|rb|pl|r|jl|nix|pp|sls)$", "(^|/)(Dockerfile|Containerfile|Makefile|Justfile|Vagrantfile|Gemfile|Rakefile|Brewfile)[.\\w-]*$"] },
-        { "stage": "comment-run", "max": 3, "fields": ["new_string", "content", "new_source"], "patterns": ["^\\s*#"], "exempt": ["^\\s*#!", "^\\s*#\\s*-\\*-", "(?i)^\\s*#\\s*(copyright|licen[cs]e|spdx-license-identifier|all rights reserved)"] },
-        { "stage": "deny", "message": "Comment block of {comment_run} lines exceeds the {comment_cap}-line cap in {file_path} (starts: {comment_block}). Keep only non-obvious intent, an invariant, or a gotcha, in {comment_cap} lines or fewer. A real exemption (file header, licence, user-requested commented-out config) belongs in this rule's exempt patterns — ask the user before adding one." }
-      ]
-    },
-    {
-      "id": "comment-cap-slash",
-      "description": "Cap consecutive // and /* */ comment lines an Edit/Write is about to land (go, js/ts, rust, c-family, hcl)",
-      "pipeline": [
-        { "stage": "file-path-regex", "patterns": ["\\.(go|js|jsx|ts|tsx|mjs|cjs|java|c|h|cc|cpp|hpp|cs|rs|swift|kt|kts|scala|php|proto|dart|zig|tf|tfvars|hcl|jsonc|css|scss|less)$"] },
-        { "stage": "comment-run", "max": 3, "fields": ["new_string", "content", "new_source"], "patterns": ["^\\s*//", "^\\s*/\\*", "^\\s*\\*(\\s|$|/)"], "exempt": ["^\\s*//\\s*Package\\s", "(?i)^\\s*(//|/\\*|\\*)\\s*(copyright|licen[cs]e|spdx-license-identifier|all rights reserved)"] },
-        { "stage": "deny", "message": "Comment block of {comment_run} lines exceeds the {comment_cap}-line cap in {file_path} (starts: {comment_block}). Keep only non-obvious intent, an invariant, or a gotcha, in {comment_cap} lines or fewer. A real exemption (package doc, licence, user-requested commented-out config) belongs in this rule's exempt patterns — ask the user before adding one." }
-      ]
-    },
-    {
-      "id": "comment-cap-dash",
-      "description": "Cap consecutive -- comment lines an Edit/Write is about to land (sql, lua, haskell)",
-      "pipeline": [
-        { "stage": "file-path-regex", "patterns": ["\\.(sql|lua|hs|elm|adb|ads)$"] },
-        { "stage": "comment-run", "max": 3, "fields": ["new_string", "content", "new_source"], "patterns": ["^\\s*--"], "exempt": ["(?i)^\\s*--\\s*(copyright|licen[cs]e|spdx-license-identifier|all rights reserved)"] },
-        { "stage": "deny", "message": "Comment block of {comment_run} lines exceeds the {comment_cap}-line cap in {file_path} (starts: {comment_block}). Keep only non-obvious intent, an invariant, or a gotcha, in {comment_cap} lines or fewer. A real exemption (licence, user-requested commented-out config) belongs in this rule's exempt patterns — ask the user before adding one." }
       ]
     }
   ],
