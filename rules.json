@@ -94,28 +94,22 @@
     {
       "id": "secret-file-read-deny",
       "tool": "Bash",
-      "description": "Block shell commands that name local credential stores (Vault login files, SSH private keys, memory token, gh/kube/docker/gcloud credentials, keychains, secretctl cache), run vault login, or glob into them; secretctl and the skills read their AppRole in-process",
+      "description": "Block commands that read, copy or send the contents of a local credential file (Vault login files, SSH private keys, memory token, gh/kube/docker/gcloud credentials, keychains, secretctl cache), read one by input redirect, print a keychain secret, or run vault login. Naming, listing, counting or quoting a path does not match; secretctl and the skills read their AppRole in-process",
       "pipeline": [
-        { "stage": "command-regex", "raw": true, "patterns": [
-          "vault-approle(-token)?\\.json",
-          "\\.vault-token",
-          "(^|[\\s;&|(])vault\\s+login(\\s|$)",
-          "\\.ssh/id_[a-z0-9_]+(\\s|$|[;&|'\\\")])",
-          "\\.memory-token",
-          "\\.config/gh/hosts",
-          "\\.kube/config",
-          "\\.docker/config\\.json",
-          "\\.config/gcloud",
-          "Library/Keychains",
-          "\\.config/secretctl",
-          "\\.cache/secretctl",
-          "\\.ssh/[^\\s'\\\"]*[*?\\[]",
-          "\\.vault[^\\s/]*[*?\\[]"
-        ] },
+        { "stage": "reads-credential" },
         {
           "stage": "deny",
-          "message": "Blocked: this command touches a Vault login (vault login, ~/.vault-token, AppRole credentials or token cache) or an SSH private key. Use {{vault:...}} templates; secretctl logs in with its own AppRole."
+          "message": "Blocked: this command reads {cred_read}. Use {{vault:...}} templates; secretctl logs in with its own AppRole."
         }
+      ]
+    },
+    {
+      "id": "secret-file-indirect-ask",
+      "tool": "Bash",
+      "description": "Ask when a credential path appears next to a call whose program or argument comes from a variable or substitution, so the read cannot be judged",
+      "pipeline": [
+        { "stage": "reads-credential", "args": ["indirect"] },
+        { "stage": "ask", "message": "This command names {cred_read}, and what it does with the file cannot be checked. Use a literal path, or a {{vault:...}} template." }
       ]
     },
     {
@@ -132,7 +126,7 @@
       "tool": "Bash",
       "description": "Commands that print a credential (AST match, quoted text is ignored)",
       "pipeline": [
-        {"stage": "invokes", "args": ["gh auth token", "gcloud auth print-access-token", "gcloud auth print-identity-token", "gcloud auth application-default print-access-token", "security find-generic-password", "security find-internet-password", "security dump-keychain", "bw get", "bw list", "vault token", "vault print", "ansible-vault decrypt", "printenv"]},
+        {"stage": "invokes", "args": ["gh auth token", "gcloud auth print-access-token", "gcloud auth print-identity-token", "gcloud auth application-default print-access-token", "bw get", "bw list", "vault token", "vault print", "ansible-vault decrypt", "printenv"]},
         {"stage": "deny", "message": "Blocked: this command prints a credential. Use {{vault:mount@path:field}} or {{gcp:project/secret}} templates."}
       ]
     },
