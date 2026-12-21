@@ -28,6 +28,11 @@ jobs:
   cut:
     if: github.ref_type == 'branch' && github.ref_name == 'master'
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/eliminyro/ci-tool:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       should_release: ${{ steps.cut.outputs.should_release }}
       tag: ${{ steps.cut.outputs.tag }}
@@ -36,21 +41,12 @@ jobs:
         with:
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      # The ci binary is static, so it runs here and pushes over the checkout's
-      # deploy-key SSH setup. No GH_TOKEN in its env: that would push over HTTPS.
-      - name: Fetch ci from the ci-tool image
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          id=$(docker create ghcr.io/eliminyro/ci-tool:latest)
-          docker cp "$id:/usr/local/bin/ci" "$RUNNER_TEMP/ci"
-          docker rm "$id" >/dev/null
-
+      # No GH_TOKEN in the env: ci release must push over the deploy-key SSH setup.
       - name: Cut release
         id: cut
-        run: '"$RUNNER_TEMP/ci" release'
+        run: ci release
 
   # Runs after a cut that tagged, or on a hand-pushed or re-dispatched tag.
   publish:
