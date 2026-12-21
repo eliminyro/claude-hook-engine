@@ -43,7 +43,9 @@ func writeTestRules(t *testing.T) string {
 		],
 		"post": []
 	}`
-	os.WriteFile(path, []byte(rules), 0644)
+	if err := os.WriteFile(path, []byte(rules), 0644); err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 
@@ -122,7 +124,9 @@ func TestPostToolUseTruncation(t *testing.T) {
 			}
 		]
 	}`
-	os.WriteFile(rulesPath, []byte(rules), 0644)
+	if err := os.WriteFile(rulesPath, []byte(rules), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Generate 20 lines of output
 	lines := make([]string, 20)
@@ -250,7 +254,9 @@ func TestPostToolUseSmallOutput(t *testing.T) {
 			}
 		]
 	}`
-	os.WriteFile(rulesPath, []byte(rules), 0644)
+	if err := os.WriteFile(rulesPath, []byte(rules), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	input := `{"tool_name":"Bash","tool_input":{"command":"echo hi"},"tool_output":"hi\n","tool_use_id":"test-456","session_id":"s","cwd":"/tmp"}`
 

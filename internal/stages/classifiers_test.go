@@ -153,7 +153,9 @@ func TestHasPipe(t *testing.T) {
 	for _, tc := range tests {
 		ctx := newCtx(tc.command)
 		ctx.Bag["command"] = tc.command
-		stage.Run(ctx)
+		if _, err := stage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		got, _ := ctx.Bag["has_pipe"].(bool)
 		if got != tc.hasPipe {
 			t.Errorf("command %q: expected has_pipe=%v, got %v", tc.command, tc.hasPipe, got)
@@ -194,7 +196,9 @@ func TestHasSubshell(t *testing.T) {
 	for _, tc := range tests {
 		ctx := newCtx(tc.command)
 		ctx.Bag["command"] = tc.command
-		stage.Run(ctx)
+		if _, err := stage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		got, _ := ctx.Bag["has_subshell"].(bool)
 		if got != tc.hasSubshell {
 			t.Errorf("command %q: expected has_subshell=%v, got %v", tc.command, tc.hasSubshell, got)
@@ -220,7 +224,9 @@ func TestHasTemplate(t *testing.T) {
 	for _, tc := range tests {
 		ctx := newCtx(tc.command)
 		ctx.Bag["command"] = tc.command
-		stage.Run(ctx)
+		if _, err := stage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		got, _ := ctx.Bag["has_template"].(bool)
 		if got != tc.hasTemplate {
 			t.Errorf("command %q: expected has_template=%v, got %v", tc.command, tc.hasTemplate, got)
@@ -272,7 +278,9 @@ func TestDetectFormat(t *testing.T) {
 			ToolInput: map[string]any{}, ToolOutput: tc.output,
 			Bag: make(map[string]any), Result: &pipeline.HookResult{},
 		}
-		stage.Run(ctx)
+		if _, err := stage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		got := ctx.Bag["format"]
 		if got != tc.expected {
 			t.Errorf("output starting with %q: expected format %q, got %q", tc.output[:min(40, len(tc.output))], tc.expected, got)
@@ -298,7 +306,9 @@ func TestDetectIntent(t *testing.T) {
 	for _, tc := range tests {
 		ctx := newCtx(tc.command)
 		ctx.Bag["command"] = tc.command
-		stage.Run(ctx)
+		if _, err := stage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		got := ctx.Bag["intent"]
 		if got != tc.expected {
 			t.Errorf("command %q: expected intent %q, got %q", tc.command, tc.expected, got)
@@ -312,7 +322,9 @@ func TestLineCount(t *testing.T) {
 		Event: "post", ToolOutput: "line1\nline2\nline3\n",
 		Bag: make(map[string]any), Result: &pipeline.HookResult{},
 	}
-	stage.Run(ctx)
+	if _, err := stage.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
 	got := ctx.Bag["lines"].(int)
 	if got != 3 {
 		t.Errorf("expected 3 lines, got %d", got)
@@ -334,7 +346,9 @@ func TestHasTemplatePartial(t *testing.T) {
 	for _, tc := range tests {
 		ctx := newCtx(tc.command)
 		ctx.Bag["command"] = tc.command
-		stage.Run(ctx)
+		if _, err := stage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		got, _ := ctx.Bag["has_template"].(bool)
 		if got != tc.hasTemplate {
 			t.Errorf("command %q: expected has_template=%v, got %v", tc.command, tc.hasTemplate, got)
@@ -370,7 +384,9 @@ func TestTemplateLeaksValue(t *testing.T) {
 		ctx := newCtx(tc.command)
 		ctx.Bag["command"] = tc.command
 		// Run has-template first to populate template_refs
-		hasTemplateStage.Run(ctx)
+		if _, err := hasTemplateStage.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
 		result, err := leakStage.Run(ctx)
 		if err != nil {
 			t.Errorf("%s: unexpected error: %v", tc.desc, err)
@@ -678,7 +694,9 @@ func TestTemplateLeaksValueWordBoundary(t *testing.T) {
 			}
 			ctx := newCtx(tc.command)
 			ctx.Bag["command"] = tc.command
-			hasTemplateStage.Run(ctx)
+			if _, err := hasTemplateStage.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
 			result, err := leakStage.Run(ctx)
 			if err != nil {
 				t.Fatalf("run error: %v", err)

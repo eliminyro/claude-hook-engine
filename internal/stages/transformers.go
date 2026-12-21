@@ -120,10 +120,10 @@ func describeObject(obj map[string]any, depth int) string {
 		return "{} (empty object)"
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Object with %d keys:\n", len(obj)))
+	fmt.Fprintf(&sb, "Object with %d keys:\n", len(obj))
 	for k, v := range obj {
 		typeName := jsonTypeName(v)
-		sb.WriteString(fmt.Sprintf("  %s: %s\n", k, typeName))
+		fmt.Fprintf(&sb, "  %s: %s\n", k, typeName)
 	}
 	return sb.String()
 }
@@ -196,7 +196,7 @@ func summarizeTable(input string, headN int) string {
 		sb.WriteString(l)
 		sb.WriteString("\n")
 	}
-	sb.WriteString(fmt.Sprintf("... (%d total rows)", total))
+	fmt.Fprintf(&sb, "... (%d total rows)", total)
 	return sb.String()
 }
 
@@ -250,7 +250,7 @@ func extractErrors(input string, patterns []string, contextLines int) string {
 	prev := false
 	for i, line := range lines {
 		if include[i] {
-			if prev == false && i > 0 {
+			if !prev && i > 0 {
 				sb.WriteString("---\n")
 			}
 			sb.WriteString(line)

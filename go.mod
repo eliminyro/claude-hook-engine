@@ -1,6 +1,6 @@
 module github.com/eliminyro/claude-hook-engine
 
-go 1.25.4
+go 1.27.0
 
 require (
 	gopkg.in/yaml.v3 v3.0.1
