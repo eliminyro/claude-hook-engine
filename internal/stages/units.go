@@ -422,3 +422,7 @@ func TemplateConsumer(text string) bool { return templateConsumerRe.MatchString(
 
 // HasTemplate reports a secret template in text.
 func HasTemplate(text string) bool { return templateRe.MatchString(text) }
+
+// HiddenTemplate reports a template that sits only in the prefix normalization strips,
+// out of sight of the command rules. Such a call is filled but never earns an allow.
+func HiddenTemplate(text string) bool { return HasTemplate(text) && !HasTemplate(Normalize(text)) }

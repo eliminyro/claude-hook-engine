@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/eliminyro/claude-hook-engine/internal/config"
 	"github.com/eliminyro/claude-hook-engine/internal/pipeline"
@@ -33,19 +34,19 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 	// cannot apply must not return one: every rule would be off, silently.
 	cfg, err := config.Load(rulesPath)
 	if err != nil {
-		return failClosed(nil, err)
+		return failClosed(inp, nil, err)
 	}
 	if cfg.UnsupportedVersion {
-		return failClosed(cfg, fmt.Errorf("rules config version %d is newer than this binary supports", cfg.Version))
+		return failClosed(inp, cfg, fmt.Errorf("rules config version %d is newer than this binary supports", cfg.Version))
 	}
 	compiledRules, err := compileRules(cfg)
 	if err != nil {
-		return failClosed(cfg, err)
+		return failClosed(inp, cfg, err)
 	}
 
 	normalizer, err := stages.Build(config.StageConfig{Stage: "normalize-command"})
 	if err != nil {
-		return failClosed(cfg, fmt.Errorf("building normalizer: %w", err))
+		return failClosed(inp, cfg, fmt.Errorf("building normalizer: %w", err))
 	}
 
 	defaults := cfg.Defaults
@@ -113,10 +114,68 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 // Bash command, and combines them.
 func decide(ctx *pipeline.PipelineContext, rules []pipeline.RuleExec, normalizer pipeline.Stage, cwd string) outcome {
 	out := decideCalls(ctx, rules, normalizer, cwd)
+	if out.decision == "allow" && hidesTemplate(ctx, cwd) {
+		out = outcome{context: out.context}
+	}
+	if out.decision != "deny" {
+		added, refusal := fillTemplates(ctx)
+		switch {
+		case refusal != "":
+			out = outcome{decision: "deny", message: refusal, context: out.context}
+		case added && out.decision == "ask":
+			out.message = strings.TrimSpace(out.message + " " + filledNote)
+		}
+	}
 	if out.decision == "deny" {
 		ctx.Result.UpdatedInput = nil // a denied command is never run, so no rewrite goes out
 	}
 	return out
+}
+
+const (
+	unfilledReason = "The secret template could not be filled in, so the command did not run."
+	mixedHint      = " Run the wrapped and bare parts as separate commands, or wrap the whole command."
+	filledNote     = "Approving fills the real secret into the command."
+)
+
+// refusalFor is the reason a templated command that cannot be filled is denied with.
+func refusalFor(cfg *pipeline.ExecConfig, cmd string) string {
+	if _, mixed := stages.WrapState(cfg, cmd); mixed {
+		return unfilledReason + mixedHint
+	}
+	return unfilledReason
+}
+
+// hidesTemplate reports a Bash command where any call has a hidden template.
+func hidesTemplate(ctx *pipeline.PipelineContext, cwd string) bool {
+	cmd, _ := ctx.ToolInput["command"].(string)
+	if ctx.ToolName != "Bash" || !stages.HasTemplate(cmd) {
+		return false
+	}
+	return stages.HiddenTemplate(cmd) || slices.ContainsFunc(stages.SplitUnits(cmd, cwd).Units,
+		func(u stages.Unit) bool { return stages.HiddenTemplate(u.Text) })
+}
+
+// fillTemplates rewrites a Bash command that holds a secret template and has no
+// rewrite yet, so it never runs as written. added reports a rewrite made here;
+// refusal is set when one is needed and cannot be made.
+func fillTemplates(ctx *pipeline.PipelineContext) (added bool, refusal string) {
+	cmd, rewritten := ctx.Result.UpdatedInput["command"].(string)
+	if !rewritten {
+		cmd, _ = ctx.ToolInput["command"].(string)
+	}
+	if ctx.ToolName != "Bash" || !stages.HasTemplate(cmd) {
+		return false, ""
+	}
+	wrapped, ok := stages.WrapTemplate(ctx, cmd)
+	switch {
+	case !ok:
+		return false, refusalFor(ctx.Exec, cmd)
+	case wrapped == cmd:
+		return false, ""
+	}
+	ctx.Result.UpdatedInput = map[string]any{"command": wrapped}
+	return true, ""
 }
 
 func decideCalls(ctx *pipeline.PipelineContext, rules []pipeline.RuleExec, normalizer pipeline.Stage, cwd string) outcome {
@@ -190,10 +249,10 @@ func compileRules(cfg *config.Config) ([]pipeline.RuleExec, error) {
 	return compiled, nil
 }
 
-// failClosed answers "ask" with the cause when the rules cannot be applied. It
-// first tries a newer release, the usual fix for rules ahead of the binary; each
-// hook call is a fresh process, so an installed update applies from the next call.
-func failClosed(cfg *config.Config, cause error) (string, error) {
+// failClosed answers "ask" with the cause when the rules cannot be applied, and "deny"
+// for a Bash command with a template nothing will fill. It first tries a newer release,
+// the usual fix for rules ahead of the binary; an update applies from the next call.
+func failClosed(inp preInput, cfg *config.Config, cause error) (string, error) {
 	file := "~/.claude/hooks/rules.json"
 	var localErr *config.LocalSettingsError
 	if errors.As(cause, &localErr) {
@@ -208,10 +267,20 @@ func failClosed(cfg *config.Config, cause error) (string, error) {
 	reason := fmt.Sprintf(
 		"claude-hook-engine %s cannot apply its rules, so none of them are checking this call: %v. %s",
 		Version, cause, next)
+	decision := "ask"
+	var execCfg *pipeline.ExecConfig
+	if cfg != nil {
+		execCfg = &cfg.Exec
+	}
+	if cmd, _ := inp.ToolInput["command"].(string); inp.ToolName == "Bash" && stages.HasTemplate(cmd) {
+		if wrapped, _ := stages.WrapState(execCfg, cmd); !wrapped {
+			decision, reason = "deny", refusalFor(execCfg, cmd)+" "+reason
+		}
+	}
 	b, err := json.Marshal(map[string]any{
 		"hookSpecificOutput": map[string]any{
 			"hookEventName":            "PreToolUse",
-			"permissionDecision":       "ask",
+			"permissionDecision":       decision,
 			"permissionDecisionReason": reason,
 		},
 	})
