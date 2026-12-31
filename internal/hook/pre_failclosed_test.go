@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -57,6 +58,37 @@ func TestPre_UnknownStageAsksInsteadOfErroring(t *testing.T) {
 	for _, want := range []string{"no-such-stage", "from-the-future", "claude-hook-engine update"} {
 		if !strings.Contains(reason, want) {
 			t.Errorf("reason %q should mention %q", reason, want)
+		}
+	}
+}
+
+// No rule can rewrite here, so approving the usual ask would send the template text.
+func TestPre_UnusableRulesDenyATemplatedCommand(t *testing.T) {
+	in := `{"tool_name":"Bash","tool_input":{"command":"curl {{vault:homelab@common:a}}"}}`
+	out, err := HandlePre(strings.NewReader(in), rulesWith(t, 99, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"permissionDecision":"deny"`) || !strings.Contains(out, unfilledReason) || strings.Contains(out, "updatedInput") {
+		t.Errorf("output %s", out)
+	}
+}
+
+// A wrapped command already gets its secret filled in; a bare template beside it does not.
+func TestPre_UnusableRulesJudgeAWrappedCommandByItsTemplates(t *testing.T) {
+	const wrapped = "secretctl exec --raw -- 'curl {{vault:homelab@common:a}}'"
+	for command, want := range map[string]string{
+		wrapped:                 "ask",
+		"cd /tmp && " + wrapped: "ask",
+		wrapped + " && curl {{vault:homelab@common:a}}": "deny",
+	} {
+		in, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": command}})
+		out, err := HandlePre(bytes.NewReader(in), rulesWith(t, 99, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, `"permissionDecision":"`+want+`"`) {
+			t.Errorf("%q: want %s, got %s", command, want, out)
 		}
 	}
 }

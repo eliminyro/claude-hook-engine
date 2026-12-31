@@ -385,8 +385,10 @@ type hasTemplateStage struct{ negate bool }
 func (s *hasTemplateStage) Name() string             { return "has-template" }
 func (s *hasTemplateStage) Type() pipeline.StageType { return pipeline.ClassifierType }
 func (s *hasTemplateStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
-	cmd := ctx.Command()
-	found := templateRe.MatchString(cmd)
+	// The whole command, not the normalized one: the exec rewrite also fills a
+	// template in a stripped prefix, so the template rules must see it.
+	raw, _ := ctx.ToolInput["command"].(string)
+	found := HasTemplate(raw)
 	ctx.Bag["has_template"] = found
 	matched := found
 	if s.negate {
