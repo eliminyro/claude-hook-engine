@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-31
+
+### Changes
+
+- 89 | fix: fill or deny every command that holds a secret template (#91) (97e4309)
+- 87 | chore: move ci to the ci-tool github actions template (#88) (6c339f2)
+
 ## [0.10.0] - 2026-12-20
 
 ### Changes
