@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.4] - 2026-12-31
+
+### Changes
+
+- 90 | fix: deny secret templates in text that gh, glab or git publishes (#94) (d1f5f87)
+
 ## [0.10.3] - 2026-12-31
 
 ### Changes
