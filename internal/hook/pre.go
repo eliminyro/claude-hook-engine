@@ -49,36 +49,23 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 		return failClosed(inp, cfg, fmt.Errorf("building normalizer: %w", err))
 	}
 
-	defaults := cfg.Defaults
-	detection := cfg.Detection
-	execCfg := cfg.Exec
-	ctx := &pipeline.PipelineContext{
-		Event:     "pre",
-		ToolName:  inp.ToolName,
-		ToolInput: inp.ToolInput,
-		Bag:       map[string]any{"cwd": inp.CWD},
-		Defaults:  &defaults,
-		Detection: &detection,
-		Exec:      &execCfg,
-		Result:    &pipeline.HookResult{},
+	judge := func(inp preInput) pipeline.HookResult {
+		return judgeCall(inp, cfg, compiledRules, normalizer)
 	}
-
-	final := decide(ctx, compiledRules, normalizer, inp.CWD)
-	ctx.Result.PermissionDecision = final.decision
-	ctx.Result.SystemMessage = final.message
-	ctx.Result.AdditionalContext = final.context
+	tool, _ := shellToolFor(inp.ToolName)
+	var res pipeline.HookResult
+	switch cmds := tool.commands(inp.ToolInput); {
+	case len(cmds) == 0 || inp.ToolName == "Bash": // judged under its own name
+		res = judge(inp)
+	case tool.mcp:
+		res = judgeEach(inp, cmds, judge)
+	default: // Monitor takes every answer a Bash call gets.
+		inp.ToolName = "Bash"
+		res = judge(inp)
+	}
 	// A rewrite is emitted even when no rule decides: a strip rule ends without one.
-	decided := final.decision != "" || final.context != ""
-	if !decided && ctx.Result.UpdatedInput == nil {
+	if res.PermissionDecision == "" && res.AdditionalContext == "" && res.UpdatedInput == nil {
 		return "", nil
-	}
-
-	// updatedInput replaces the whole tool input, so carry the other fields over.
-	if ctx.Result.UpdatedInput != nil {
-		merged := make(map[string]any, len(inp.ToolInput)+len(ctx.Result.UpdatedInput))
-		maps.Copy(merged, inp.ToolInput)
-		maps.Copy(merged, ctx.Result.UpdatedInput)
-		ctx.Result.UpdatedInput = merged
 	}
 
 	// Build output — only include non-empty fields.
@@ -96,10 +83,10 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 	out := outer{
 		HookSpecificOutput: inner{
 			HookEventName:            "PreToolUse",
-			PermissionDecision:       ctx.Result.PermissionDecision,
-			PermissionDecisionReason: ctx.Result.SystemMessage,
-			UpdatedInput:             ctx.Result.UpdatedInput,
-			AdditionalContext:        ctx.Result.AdditionalContext,
+			PermissionDecision:       res.PermissionDecision,
+			PermissionDecisionReason: res.SystemMessage,
+			UpdatedInput:             res.UpdatedInput,
+			AdditionalContext:        res.AdditionalContext,
 		},
 	}
 
@@ -108,6 +95,37 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 		return "", fmt.Errorf("marshaling pre output: %w", err)
 	}
 	return string(b), nil
+}
+
+// judgeCall runs the rules on one event.
+func judgeCall(inp preInput, cfg *config.Config, rules []pipeline.RuleExec, normalizer pipeline.Stage) pipeline.HookResult {
+	defaults := cfg.Defaults
+	detection := cfg.Detection
+	execCfg := cfg.Exec
+	ctx := &pipeline.PipelineContext{
+		Event:     "pre",
+		ToolName:  inp.ToolName,
+		ToolInput: inp.ToolInput,
+		Bag:       map[string]any{"cwd": inp.CWD},
+		Defaults:  &defaults,
+		Detection: &detection,
+		Exec:      &execCfg,
+		Result:    &pipeline.HookResult{},
+	}
+
+	final := decide(ctx, rules, normalizer, inp.CWD)
+	ctx.Result.PermissionDecision = final.decision
+	ctx.Result.SystemMessage = final.message
+	ctx.Result.AdditionalContext = final.context
+
+	// updatedInput replaces the whole tool input, so carry the other fields over.
+	if ctx.Result.UpdatedInput != nil {
+		merged := make(map[string]any, len(inp.ToolInput)+len(ctx.Result.UpdatedInput))
+		maps.Copy(merged, inp.ToolInput)
+		maps.Copy(merged, ctx.Result.UpdatedInput)
+		ctx.Result.UpdatedInput = merged
+	}
+	return *ctx.Result
 }
 
 // decide runs the whole-command pass, then the call-scope rules on each unit of a
@@ -250,7 +268,7 @@ func compileRules(cfg *config.Config) ([]pipeline.RuleExec, error) {
 }
 
 // failClosed answers "ask" with the cause when the rules cannot be applied, and "deny"
-// for a Bash command with a template nothing will fill. It first tries a newer release,
+// for a shell command with a template nothing will fill. It first tries a newer release,
 // the usual fix for rules ahead of the binary; an update applies from the next call.
 func failClosed(inp preInput, cfg *config.Config, cause error) (string, error) {
 	file := "~/.claude/hooks/rules.json"
@@ -272,7 +290,15 @@ func failClosed(inp preInput, cfg *config.Config, cause error) (string, error) {
 	if cfg != nil {
 		execCfg = &cfg.Exec
 	}
-	if cmd, _ := inp.ToolInput["command"].(string); inp.ToolName == "Bash" && stages.HasTemplate(cmd) {
+	tool, _ := shellToolFor(inp.ToolName)
+	for _, cmd := range tool.commands(inp.ToolInput) {
+		if !stages.HasTemplate(cmd) {
+			continue
+		}
+		if tool.mcp {
+			decision, reason = "deny", mcpTemplateReason+" "+reason
+			break
+		}
 		if wrapped, _ := stages.WrapState(execCfg, cmd); !wrapped {
 			decision, reason = "deny", refusalFor(execCfg, cmd)+" "+reason
 		}
