@@ -31,12 +31,12 @@ func selfUpdateBlock(target, state string) string {
 }
 
 // decisionOf returns the permission decision and reason, failing on an error
-// result: a hook error is non-blocking, which is the bug under test.
+// result: an error would block every call, including the ones that repair the rules.
 func decisionOf(t *testing.T, rulesPath string) (string, string) {
 	t.Helper()
 	out, err := HandlePre(strings.NewReader(bashCall), rulesPath)
 	if err != nil {
-		t.Fatalf("HandlePre returned an error, which Claude Code ignores: %v", err)
+		t.Fatalf("HandlePre returned an error, which blocks every call: %v", err)
 	}
 	var got struct {
 		HookSpecificOutput struct {
