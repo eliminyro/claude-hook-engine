@@ -30,8 +30,8 @@ func HandlePre(r io.Reader, rulesPath string) (string, error) {
 		return "", fmt.Errorf("decoding pre input: %w", err)
 	}
 
-	// A hook error is non-blocking in Claude Code, so a rules file this binary
-	// cannot apply must not return one: every rule would be off, silently.
+	// An error here blocks every call, including the ones needed to repair the
+	// rules, so a rules file this binary cannot apply answers ask or deny.
 	cfg, err := config.Load(rulesPath)
 	if err != nil {
 		return failClosed(inp, nil, err)

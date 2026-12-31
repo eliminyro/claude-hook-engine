@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/eliminyro/claude-hook-engine/internal/hook"
 )
@@ -11,6 +12,10 @@ import (
 // version is the release tag, stamped at link time with
 // -ldflags "-X main.version=<tag>". The default marks a non-release build.
 var version = "dev"
+
+// preDeadline outlasts the slowest legitimate pre: a recovery update, whose
+// request and smoke-test timeouts add up to 80s.
+var preDeadline = 90 * time.Second
 
 func main() {
 	hook.Version = version
@@ -26,7 +31,7 @@ func main() {
 	case "pre":
 		if err := runPre(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(2) // Claude Code lets the call run on any other failure status
 		}
 	case "post":
 		if err := runPost(); err != nil {
@@ -86,15 +91,34 @@ func rulesPath() string {
 	return filepath.Join(home, ".claude", "hooks", "rules")
 }
 
+// runPre writes only from the calling goroutine, so a run ends with either the
+// answer or the deadline error, never both.
 func runPre() error {
-	output, err := hook.HandlePre(os.Stdin, rulesPath())
-	if err != nil {
-		return err
+	type answer struct {
+		output string
+		err    error
 	}
-	if output != "" {
-		fmt.Print(output)
+	done := make(chan answer, 1)
+	go func() {
+		output, err := hook.HandlePre(os.Stdin, rulesPath())
+		done <- answer{output, err}
+	}()
+	select {
+	case a := <-done:
+		if a.err != nil {
+			return fmt.Errorf("%w, so the command did not run", a.err)
+		}
+		if a.output == "" {
+			return nil
+		}
+		if _, err := fmt.Print(a.output); err != nil {
+			return fmt.Errorf("writing the decision: %w, so the command did not run", err)
+		}
+		return nil
+	case <-time.After(preDeadline):
+		return fmt.Errorf("the hook engine did not finish in %.0f seconds, so the command did not run; try again or shorten the command",
+			preDeadline.Seconds())
 	}
-	return nil
 }
 
 // runUpdate installs the latest release now, whatever the schedule says.
