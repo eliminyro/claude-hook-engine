@@ -79,6 +79,16 @@
       ]
     },
     {
+      "id": "template-published-deny",
+      "tool": "Bash",
+      "description": "Block a secret template that gh, glab or git would publish: PR, issue, release, gist and history text. Accepted by gh and glab only as a credential (api header, secret set, variable set|update|create, config set token, auth login, repo clone, ci run-trig, token variable). Precedes every ask so none masks it",
+      "pipeline": [
+        {"stage": "has-template"},
+        {"stage": "template-published"},
+        {"stage": "deny", "message": "Blocked: gh, glab or git would store this text, so the real secret would be published. Write the text without the real template syntax, for example by naming the secret in words. A template is accepted as a credential: a -H header of gh/glab api, secret set, variable set, auth login, config set token, a clone URL, or a token variable such as GH_TOKEN= or GITLAB_TOKEN=."}
+      ]
+    },
+    {
       "id": "git-restore-ask",
       "tool": "Bash",
       "description": "Ask before git restore discards working-tree changes; --staged only unstages",
