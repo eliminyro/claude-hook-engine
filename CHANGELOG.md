@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] - 2026-12-31
+
+### Changes
+
+- 66 | fix: judge git and credential commands by their parsed calls (#92) (b4eb79b)
+
 ## [0.10.1] - 2026-12-31
 
 ### Changes
