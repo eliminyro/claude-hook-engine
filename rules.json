@@ -58,13 +58,20 @@
       "tool": "Bash",
       "description": "Block git commands that throw away uncommitted work or force-push the default branch",
       "pipeline": [
-        { "stage": "invokes", "args": ["git reset", "git clean", "git push"] },
-        { "stage": "command-regex", "patterns": [
-          "git\\s+reset\\s+(\\S+\\s+)*--hard(\\s|$)",
-          "git\\s+clean\\s+(\\S+\\s+)*(-\\w*f|--force)",
-          "git\\s+push\\s+(\\S+\\s+)*(--force|-f(\\s|$)|--force-with-lease)\\S*\\s+(\\S+\\s+)*\\+?(\\S+:)?(master|main)(\\s|$)",
-          "git\\s+push\\s+(\\S+\\s+)*\\+(\\S+:)?(master|main)(\\s|$)"
-        ] },
+        { "stage": "call-flags", "with": {
+          "any": [
+            { "command": "git reset", "flags": ["--hard"] },
+            { "command": "git clean", "flags": ["-f", "--force"], "value_flags": ["-e", "--exclude"] },
+            { "command": "git push", "flags": ["-f", "--force", "--force-with-lease", "--force-if-includes"], "refs": ["master", "main"], "value_flags": ["-o", "--push-option", "--repo", "--receive-pack", "--exec"] },
+            { "command": "git push", "plus_ref": true, "refs": ["master", "main"], "value_flags": ["-o", "--push-option", "--repo", "--receive-pack", "--exec"] }
+          ],
+          "unparsed": { "patterns": [
+            "(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+reset\\s+(\\S+\\s+)*--hard([\\s;&|)]|$)",
+            "(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+clean\\s+(\\S+\\s+)*(-\\w*f|--force)",
+            "(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+push\\s+(\\S+\\s+)*(--force|-f(\\s|$)|--force-with-lease)\\S*\\s+(\\S+\\s+)*\\+?(\\S+:)?(master|main)(\\s|$)",
+            "(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+push\\s+(\\S+\\s+)*\\+(\\S+:)?(master|main)(\\s|$)"
+          ] }
+        } },
         {
           "stage": "deny",
           "message": "Blocked: this git command can destroy uncommitted work or rewrite the default branch (reset --hard, clean -f, force-push to master/main). Ask the user if it is really needed."
@@ -76,8 +83,10 @@
       "tool": "Bash",
       "description": "Ask before git restore discards working-tree changes; --staged only unstages",
       "pipeline": [
-        { "stage": "invokes", "args": ["git restore"] },
-        { "stage": "command-regex", "negate": true, "patterns": ["--staged"] },
+        { "stage": "call-flags", "with": {
+          "any": [{ "command": "git restore", "without": ["--staged"], "value_flags": ["-s", "--source"] }],
+          "unparsed": { "patterns": ["(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+restore(\\s|$)"], "unless": ["--staged"] }
+        } },
         { "stage": "ask" }
       ]
     },
@@ -86,8 +95,13 @@
       "tool": "Bash",
       "description": "Bare --force, -f or +ref pushes overwrite remote work without a lease; --force-with-lease passes",
       "pipeline": [
-        {"stage": "invokes", "args": ["git push"]},
-        {"stage": "command-regex", "patterns": ["git\\s+push\\s+(\\S+\\s+)*(--force|-f)(\\s|$)", "git\\s+push\\s+(\\S+\\s+)*\\+\\S"]},
+        {"stage": "call-flags", "with": {
+          "any": [
+            {"command": "git push", "flags": ["-f", "--force"], "value_flags": ["-o", "--push-option", "--repo", "--receive-pack", "--exec"]},
+            {"command": "git push", "plus_ref": true, "value_flags": ["-o", "--push-option", "--repo", "--receive-pack", "--exec"]}
+          ],
+          "unparsed": {"patterns": ["(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+push\\s+(\\S+\\s+)*(--force|-f)(\\s|$)", "(?m)(^|[;&|({])[ \\t]*((then|do|else)[ \\t]+)?git\\s+push\\s+(\\S+\\s+)*\\+\\S"]}
+        }},
         {"stage": "deny", "message": "Bare force push is blocked: use --force-with-lease on a feature branch."}
       ]
     },
@@ -117,7 +131,24 @@
       "tool": "Bash",
       "description": "glab auth status -t and kubectl config view --raw print tokens; plain forms stay allowed",
       "pipeline": [
-        {"stage": "command-regex", "patterns": ["(^|[;&|(]\\s*)glab\\s+auth\\s+status\\s+(\\S+\\s+)*(-t|--show-token)(\\s|$)", "(^|[;&|(]\\s*)kubectl\\s+(\\S+\\s+)*config\\s+view\\s+(\\S+\\s+)*--raw"]},
+        {"stage": "call-flags", "with": {
+          "any": [
+            {"command": "glab auth status", "flags": ["-t", "--show-token"]},
+            {"command": "kubectl config view", "flags": ["--raw"]}
+          ]
+        }},
+        {"stage": "deny", "message": "Blocked: this prints a token or raw kubeconfig credentials."}
+      ]
+    },
+    {
+      "id": "credential-cli-text-deny",
+      "tool": "Bash",
+      "description": "The same token printers inside text the parser does not follow (ssh, exec, su -c) or cannot parse",
+      "pipeline": [
+        {"stage": "command-regex", "patterns": [
+          "(^|[;&|(]\\s*)glab\\s+auth\\s+status\\s+(\\S+\\s+)*(-t|--show-token)(\\s|$)",
+          "(^|[;&|(]\\s*)kubectl\\s+(\\S+\\s+)*config\\s+view([ \\t]|\\\\\\r?\\n)+([^\\s;&|]+([ \\t]|\\\\\\r?\\n)+)*--raw([\\s=;&|<>)}\\]\\\\`'\"]|$)"
+        ]},
         {"stage": "deny", "message": "Blocked: this prints a token or raw kubeconfig credentials."}
       ]
     },
@@ -159,9 +190,9 @@
       "description": "Block ssh/scp -o options that execute arbitrary code (ProxyCommand/LocalCommand/PermitLocalCommand), except a ProxyCommand that is only a GCP IAP tunnel (gcloud compute start-iap-tunnel --listen-on-stdin).",
       "pipeline": [
         {"stage": "ssh-target", "with": {"scope": "any", "match": ["exec-option"],
-          "exec_keys": ["proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand", "include"],
+          "exec_keys": ["proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand", "include", "pkcs11provider", "securitykeyprovider"],
           "exec_allow": {"proxycommand": ["^gcloud compute start-iap-tunnel [A-Za-z0-9_][A-Za-z0-9_.:@/-]* [0-9]+( --(zone|project)[= ][A-Za-z0-9_][A-Za-z0-9_.:@/-]*)* --listen-on-stdin( --(zone|project)[= ][A-Za-z0-9_][A-Za-z0-9_.:@/-]*)*$"]}}},
-        { "stage": "deny", "message": "Blocked: this ssh/scp/rsync option runs a local program (proxy/local command, remote-shell override, scp/sftp program flag)." }
+        { "stage": "deny", "message": "Blocked: this ssh/scp/rsync option runs a local program (proxy/local command, local library, remote-shell override, scp/sftp program flag)." }
       ]
     },
     {
