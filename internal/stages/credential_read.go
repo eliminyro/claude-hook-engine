@@ -144,7 +144,7 @@ func stmtRunsInterpreter(st *syntax.Stmt) bool {
 	}
 	var out []effCall
 	var pay []string
-	expandCall(newWords(call.Args), nil, call, false, 0, &out, &pay)
+	expandCall(newWords(call.Args), nil, call, "", false, 0, &out, &pay)
 	for _, c := range out {
 		if credInterpreters[c.name] {
 			return true

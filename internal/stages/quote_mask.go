@@ -5,16 +5,7 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
-
-	"github.com/eliminyro/claude-hook-engine/internal/config"
-	"github.com/eliminyro/claude-hook-engine/internal/pipeline"
 )
-
-func init() {
-	register("dumps-env", func(cfg config.StageConfig) (pipeline.Stage, error) {
-		return &dumpsEnvStage{negate: cfg.Negate}, nil
-	})
-}
 
 // plainToken is quoted text that holds no separator, blank or metacharacter, so
 // 'delete' or "kubectl" stays readable to a pattern.
@@ -116,36 +107,6 @@ func maskQuoted(p *shellParse) string {
 		return true
 	})
 	return string(b)
-}
-
-// dumpsEnvStage continues when a call prints the whole environment: env with no
-// command, however its options and wrappers are written, or printenv with no name.
-type dumpsEnvStage struct{ negate bool }
-
-func (s *dumpsEnvStage) Name() string             { return "dumps-env" }
-func (s *dumpsEnvStage) Type() pipeline.StageType { return pipeline.ClassifierType }
-func (s *dumpsEnvStage) Run(ctx *pipeline.PipelineContext) (pipeline.StageResult, error) {
-	found := false
-	for _, v := range parsedShell(ctx).variants() {
-		for _, c := range effectiveCalls(v, true) {
-			if c.name == "env" || (c.name == "printenv" && onlyFlags(c.argv[1:])) {
-				found = true
-			}
-		}
-	}
-	if found != s.negate {
-		return pipeline.Continue, nil
-	}
-	return pipeline.Skip, nil
-}
-
-func onlyFlags(args []word) bool {
-	for _, a := range args {
-		if !a.lit || !strings.HasPrefix(a.val, "-") {
-			return false
-		}
-	}
-	return true
 }
 
 // runsIndirectly spots calls that hand a quoted string to another program to run:

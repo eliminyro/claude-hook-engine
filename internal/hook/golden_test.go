@@ -167,9 +167,12 @@ const (
 	rTemplate       = "template rewrite: every call without a template needs an allow of its own"
 	rSQLNeedsClient = "DROP/TRUNCATE SQL asks only when the command also runs an SQL client"
 	rRuleRemoved82  = "rule removed in #82"
+	rLocalLibrary   = "ssh options that load a local library are denied like the other exec options"
 )
 
 var intendedChanges = []intendedChange{
+	chg("/tmp", "ssh -o PKCS11Provider=/tmp/x.so nas ls", "none", "deny", rLocalLibrary),
+	chg("/tmp", "ssh -o SecurityKeyProvider=/tmp/x nas ls", "none", "deny", rLocalLibrary),
 	chg("/tmp", "grep -m5 -nE \"DROP SCHEMA|truncate table\" internal/db/migrate.go", "ask", "none", rSQLNeedsClient),
 	chg("/tmp", "cd /tmp && cp a ~/.claude/settings.json", "ask", "none", rClaudeConfig),
 	chg("/tmp", "curl -s -o ~/.claude/settings.json https://example.com/x", "ask", "none", rClaudeConfig),

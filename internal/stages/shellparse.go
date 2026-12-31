@@ -204,9 +204,22 @@ func callsAndPayloads(p *shellParse, nested bool) ([]effCall, []string) {
 }
 
 func collectCalls(f *syntax.File, nested bool, depth int, out *[]effCall, pay *[]string) {
+	piped := map[*syntax.Stmt]string{}
+	stdin := map[*syntax.CallExpr]string{}
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if c, ok := n.(*syntax.CallExpr); ok {
-			expandCall(newWords(c.Args), assignNames(c.Assigns), c, nested, depth, out, pay)
+		switch x := n.(type) {
+		case *syntax.BinaryCmd:
+			if x.Op == syntax.Pipe || x.Op == syntax.PipeAll {
+				if text, ok := printedText(x.X); ok {
+					piped[x.Y] = text
+				}
+			}
+		case *syntax.Stmt:
+			if c, ok := x.Cmd.(*syntax.CallExpr); ok {
+				stdin[c] = stdinText(x, piped[x])
+			}
+		case *syntax.CallExpr:
+			expandCall(newWords(x.Args), assignNames(x.Assigns), x, stdin[x], nested, depth, out, pay)
 		}
 		return true
 	})
@@ -222,7 +235,8 @@ func assignNames(as []*syntax.Assign) []string {
 	return out
 }
 
-func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bool, depth int, out *[]effCall, pay *[]string) {
+// stdin is the literal text fed to the call, "" when there is none.
+func expandCall(argv []word, assigned []string, node *syntax.CallExpr, stdin string, nested bool, depth int, out *[]effCall, pay *[]string) {
 	chdir := false
 	var rsh []word
 	var rshVars []string
@@ -249,7 +263,8 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 				if w.hasPayload && depth < maxNest {
 					reparse(w.payload, depth, out, pay)
 				}
-				if name == "env" && !w.hasPayload && len(w.inner) == 0 {
+				// env -S '' splits to nothing, so env prints the environment.
+				if name == "env" && len(w.inner) == 0 && strings.TrimSpace(w.payload) == "" {
 					*out = append(*out, effCall{name: name, argv: argv[:1], assigned: assigned, node: node})
 				}
 				argv = w.inner
@@ -267,6 +282,8 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 		case "sh", "bash", "zsh", "dash", "ksh":
 			if payload, ok := shellPayload(argv[1:]); ok {
 				reparse(payload, depth, out, pay)
+			} else if stdin != "" && runsStdin(argv[1:]) {
+				reparse(stdin, depth, out, pay)
 			}
 		case "eval":
 			parts := make([]string, 0, len(argv)-1)
@@ -279,7 +296,7 @@ func expandCall(argv []word, assigned []string, node *syntax.CallExpr, nested bo
 			}
 			reparse(strings.Join(parts, " "), depth, out, pay)
 		case "xargs":
-			argv = optsOrUnknown(argv[1:], xargsSpec)
+			argv, stdin = optsOrUnknown(argv[1:], xargsSpec), ""
 			continue
 		case "sshpass":
 			argv = optsOrUnknown(argv[1:], sshpassSpec)
@@ -678,7 +695,7 @@ func matchPhrase(c effCall, phrase []string) (next int, globals []word, ok bool)
 	}
 	i := 1
 	if valued, has := optionTables[phrase[0]]; has {
-		for i < len(c.argv) && c.argv[i].lit && strings.HasPrefix(c.argv[i].val, "-") {
+		for i < len(c.argv) && strings.HasPrefix(partialText(c.argv[i]), "-") {
 			globals = append(globals, c.argv[i])
 			i++
 			if valued[c.argv[i-1].val] && i < len(c.argv) {

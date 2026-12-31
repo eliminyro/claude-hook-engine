@@ -227,6 +227,8 @@ func (s *sshTargetStage) facts(sc *sshCall, taint bool) sshFacts {
 	if sc.tool != "rsync" {
 		for _, o := range sc.opts {
 			switch o.flag {
+			case "-I": // loads a PKCS#11 library
+				f.exec = true
 			case "-J":
 				f.redirect = true
 			case "-F":
